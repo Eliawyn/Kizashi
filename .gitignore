@@ -1,0 +1,14 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Export output (iOS Xcode project, .ipa, .pck, frameworks)
+/export/
+*.ipa
+*.pck
+*.xcframework/
+*.xcodeproj/
+*.xcworkspace/
+
+# macOS
+.DS_Store
