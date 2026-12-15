@@ -22,6 +22,8 @@ extends RefCounted
 ##   {type = "enemy_move", path}
 ##   {type = "announce", cells}
 ##   {type = "end", phase}                   fight won or lost
+##
+## Spells never hurt the caster unless their data says so (hits_caster).
 
 enum Phase { PLAYER, ENEMY, WON, LOST }
 enum Pattern { PLUS, SQUARE, ROW, COLUMN }
@@ -149,6 +151,8 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 	match spell.effect:
 		SpellData.Effect.DAMAGE:
 			for unit in [player, enemy]:
+				if unit == player and not spell.hits_caster:
+					continue
 				if cells.has(unit.pos):
 					_damage(unit, spell.damage, events)
 		SpellData.Effect.PUSH:
@@ -156,6 +160,17 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 			if unit != null:
 				_push(unit, target - player.pos, spell.push_distance, spell.collision_damage, events)
 	_check_end(events)
+	return events
+
+
+## What casting spell `index` on `target` would do, without doing it: the
+## same events `cast` would return (empty when the cast is refused).
+func preview_cast(index: int, target: Vector2i) -> Array[Dictionary]:
+	if not can_target(index, target):
+		return []
+	var saved := snapshot()
+	var events := cast(index, target)
+	restore(saved)
 	return events
 
 

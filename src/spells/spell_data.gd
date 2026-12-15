@@ -30,6 +30,8 @@ enum Effect { DAMAGE, PUSH }
 @export var area: Array[Vector2i] = [Vector2i.ZERO]
 ## The target cell must hold a unit (for pushes).
 @export var needs_unit_target := false
+## Whether the caster is hurt when standing in the spell's own area.
+@export var hits_caster := false
 
 @export_group("Effect")
 @export var effect := Effect.DAMAGE

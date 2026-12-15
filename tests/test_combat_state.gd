@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_mana_and_range()
 	_test_turn_and_cooldown_conditions()
 	_test_area_hits_everyone()
+	_test_preview_changes_nothing()
 	_test_push()
 	_test_enemy_hit_by_own_attack()
 	_test_lose_at_zero_hp()
@@ -122,6 +123,16 @@ func _test_turn_and_cooldown_conditions() -> void:
 	_check(s.cast_blocker(BURST) == "Ready in 1", "burst once per turn: %s" % s.cast_blocker(BURST))
 
 
+func _test_preview_changes_nothing() -> void:
+	var s := _battle()
+	s.enemy.pos = Vector2i(2, 5)
+	var before := s.snapshot()
+	var events := s.preview_cast(PUSH, Vector2i(2, 5))
+	_check(events.size() >= 2 and events[1]["type"] == "push", "preview reports the push")
+	_check(s.snapshot() == before, "preview leaves the state untouched")
+	_check(s.preview_cast(STRIKE, Vector2i(0, 0)).is_empty(), "no preview out of range")
+
+
 func _test_area_hits_everyone() -> void:
 	var s := _battle()
 	s.turn = 3
@@ -131,8 +142,8 @@ func _test_area_hits_everyone() -> void:
 	for e in events:
 		if e["type"] == "damage":
 			hit.append(e["who"])
-	_check(hit == ["player", "enemy"], "burst hits you and the enemy: %s" % [hit])
-	_check(s.player.hp == 7 and s.enemy.hp == 9, "3 damage each")
+	_check(hit == ["enemy"], "burst spares you and hits the enemy: %s" % [hit])
+	_check(s.player.hp == 10 and s.enemy.hp == 9, "only the enemy loses 3 HP")
 
 
 func _test_push() -> void:

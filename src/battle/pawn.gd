@@ -9,6 +9,7 @@ enum Shape { CIRCLE, DIAMOND }
 const STEP_TIME := 0.12
 const HP_BACK := Color(0, 0, 0, 0.55)
 const HP_FILL := Color("#7ed37b")
+const HP_LOSS := Color("#ff5a4a")
 
 @export var color := Color("#f2c14e")
 @export var shape := Shape.CIRCLE
@@ -24,6 +25,12 @@ var hp := 0:
 var max_hp := 0:
 	set(value):
 		max_hp = value
+		queue_redraw()
+## Damage the spell being aimed would deal: shown on the health bar and
+## as a "-N" above the unit (0 = no preview).
+var preview_damage := 0:
+	set(value):
+		preview_damage = value
 		queue_redraw()
 ## Draws only the outline-free body, semi-transparent (drag preview).
 var ghost := false:
@@ -50,8 +57,19 @@ func _draw() -> void:
 			draw_polyline(points, outline, line, true)
 	if max_hp > 0 and not ghost:
 		var bar := Rect2(Vector2(-radius, radius * 1.2), Vector2(radius * 2.0, maxf(4.0, radius * 0.22)))
+		var after := maxi(0, hp - preview_damage)
 		draw_rect(bar, HP_BACK)
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(hp) / max_hp, 0.0, 1.0), bar.size.y)), HP_FILL)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(after) / max_hp, 0.0, 1.0), bar.size.y)), HP_FILL)
+		if preview_damage > 0:
+			var from := bar.size.x * float(after) / max_hp
+			var to := bar.size.x * clampf(float(hp) / max_hp, 0.0, 1.0)
+			draw_rect(Rect2(bar.position + Vector2(from, 0), Vector2(to - from, bar.size.y)), HP_LOSS)
+			var text := "KO" if after == 0 else "-%d" % preview_damage
+			var font := ThemeDB.fallback_font
+			var font_size := int(radius * 1.1)
+			var at := Vector2(-radius * 2.0, -radius * 1.2)
+			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, int(radius * 0.18), Color.BLACK)
+			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, HP_LOSS)
 
 
 func is_moving() -> bool:

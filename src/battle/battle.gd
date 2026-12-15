@@ -30,6 +30,8 @@ var mode := Mode.IDLE
 var player: Pawn
 var enemy: Pawn
 var ghost: Pawn
+## Where a pushed unit would end up, shown while aiming a push.
+var push_ghost: Pawn
 var _spell_index := -1
 
 @onready var board: Board = %Board
@@ -39,6 +41,7 @@ var _spell_index := -1
 @onready var stats_label: Label = %StatsLabel
 @onready var end_turn_button: Button = %EndTurnButton
 @onready var slots: Array[SpellSlot] = [%Slot1, %Slot2, %Slot3, %UltimateSlot]
+@onready var spell_cursor: SpellCursor = %SpellCursor
 @onready var game_over: Control = %GameOver
 @onready var result_label: Label = %ResultLabel
 @onready var restart_button: Button = %RestartButton
@@ -62,17 +65,21 @@ func _ready() -> void:
 func new_battle() -> void:
 	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start, spells)
 	mode = Mode.IDLE
-	for pawn in [player, enemy, ghost]:
+	for pawn in [player, enemy, ghost, push_ghost]:
 		if pawn != null:
 			pawn.free()
 	player = null
 	enemy = null
 	ghost = null
+	push_ghost = null
 	board.setup(state.grid)
 	enemy = _make_pawn(ENEMY_COLOR, Pawn.Shape.DIAMOND)
 	player = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
 	ghost = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
 	ghost.ghost = true
+	push_ghost = _make_pawn(ENEMY_COLOR, Pawn.Shape.DIAMOND)
+	push_ghost.ghost = true
+	push_ghost.hide()
 	ghost.hide()
 	for slot in slots:
 		var has_spell := slot.index >= 0 and slot.index < state.spells.size()
@@ -134,6 +141,9 @@ func _snap_pawns() -> void:
 		pawn.radius = board.tile_size * 0.32
 		pawn.position = board.cell_center(unit.pos)
 	ghost.radius = board.tile_size * 0.32
+	push_ghost.radius = board.tile_size * 0.32
+	spell_cursor.chip_radius = board.tile_size * 0.26
+	spell_cursor.card_rect = top_bar.get_global_rect()
 
 
 # --- Display --------------------------------------------------------------
@@ -214,30 +224,26 @@ func _on_board_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
 
 # --- Casting: drag from a spell slot --------------------------------------
 
-func _on_slot_drag_started(slot: SpellSlot, _global_pos: Vector2) -> void:
+func _on_slot_drag_started(slot: SpellSlot, global_pos: Vector2) -> void:
 	if mode != Mode.IDLE or slot.spell == null or state.cast_blocker(slot.index) != "":
 		return
 	mode = Mode.DRAG_SPELL
 	_spell_index = slot.index
 	board.show_range(state.cells_in_range(_spell_index))
+	turn_label.hide() # the aiming card takes the top bar
+	_aim(global_pos)
 
 
 func _on_slot_drag_moved(_slot: SpellSlot, global_pos: Vector2) -> void:
 	if mode != Mode.DRAG_SPELL:
 		return
-	var cell := board.cell_at_global(global_pos)
-	if state.can_target(_spell_index, cell):
-		board.show_area(state.area_cells(_spell_index, cell))
-		board.show_target(cell)
-	else:
-		board.show_area([])
-		board.show_target(Board.NO_CELL)
+	_aim(global_pos)
 
 
 func _on_slot_drag_ended(_slot: SpellSlot, global_pos: Vector2) -> void:
 	if mode != Mode.DRAG_SPELL:
 		return
-	board.clear_preview()
+	_clear_aim()
 	var events := state.cast(_spell_index, board.cell_at_global(global_pos))
 	_spell_index = -1
 	if events.is_empty():
@@ -245,6 +251,65 @@ func _on_slot_drag_ended(_slot: SpellSlot, global_pos: Vector2) -> void:
 		_refresh_hud()
 		return
 	await _play_all(events)
+
+
+## Updates the card under the finger and the preview on the grid for the
+## spell being aimed at the tile under `global_pos`.
+func _aim(global_pos: Vector2) -> void:
+	var spell := state.spells[_spell_index]
+	var cell := board.cell_at_global(global_pos)
+	var events := state.preview_cast(_spell_index, cell)
+	player.preview_damage = 0
+	enemy.preview_damage = 0
+	push_ghost.hide()
+	board.show_path([])
+	if events.is_empty():
+		board.show_area([])
+		board.show_target(Board.NO_CELL)
+		spell_cursor.point_at(global_pos, spell, _why_not(cell), false)
+		return
+	board.show_area(state.area_cells(_spell_index, cell))
+	board.show_target(cell)
+	var damage := {"player": 0, "enemy": 0}
+	var detail := ""
+	for event in events:
+		match event["type"]:
+			"damage":
+				damage[event["who"]] += event["amount"]
+			"push":
+				var path: Array = event["path"]
+				board.show_path(path)
+				if not path.is_empty():
+					push_ghost.position = board.cell_center(path.back())
+					push_ghost.show()
+				detail = "Blocked" if path.is_empty() else "Slides %d" % path.size()
+	player.preview_damage = damage["player"]
+	enemy.preview_damage = damage["enemy"]
+	if damage["enemy"] > 0:
+		var hit := "%d damage" % damage["enemy"]
+		detail = hit if detail == "" else "%s · %s" % [detail, hit]
+	if detail == "":
+		detail = "No target hit"
+	spell_cursor.point_at(global_pos, spell, detail, true)
+
+
+func _why_not(cell: Vector2i) -> String:
+	if cell == Board.NO_CELL:
+		return "Drop on the grid"
+	if not state.cells_in_range(_spell_index).has(cell):
+		return "Out of range"
+	if state.spells[_spell_index].needs_unit_target:
+		return "Needs a unit"
+	return "Can't cast here"
+
+
+func _clear_aim() -> void:
+	board.clear_preview()
+	spell_cursor.hide()
+	turn_label.show()
+	push_ghost.hide()
+	player.preview_damage = 0
+	enemy.preview_damage = 0
 
 
 # --- Enemy turn -----------------------------------------------------------
