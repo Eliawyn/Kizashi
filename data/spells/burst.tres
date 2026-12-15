@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"burst"
+display_name = "Burst"
+description = "Hits a plus-shaped zone for 3 damage, you included."
+role = 1
+mana_cost = 3
+cooldown = 1
+available_from_turn = 3
+min_range = 1
+max_range = 3
+area = Array[Vector2i]([Vector2i(0, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)])
+needs_unit_target = false
+effect = 0
+damage = 3
+passive_name = ""
+passive_description = ""

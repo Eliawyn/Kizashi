@@ -12,6 +12,9 @@ const REACHABLE := Color(0.36, 0.62, 0.95, 0.35)
 const DANGER_FILL := Color(0.86, 0.22, 0.2, 0.28)
 const DANGER_LINE := Color(0.95, 0.3, 0.26, 0.9)
 const PATH_DOT := Color("#9cc3ff")
+const IN_RANGE := Color(0.62, 0.48, 0.95, 0.32)
+const IN_AREA := Color(1.0, 0.62, 0.2, 0.6)
+const AREA_LINE := Color(1.0, 0.78, 0.4, 0.95)
 const TARGET_OUTLINE := Color("#f4f1e8")
 const FLASH := Color(1.0, 0.55, 0.4)
 
@@ -32,6 +35,16 @@ var reachable := false:
 var on_path := false:
 	set(value):
 		on_path = value
+		queue_redraw()
+## Can be targeted by the spell being dragged.
+var in_range := false:
+	set(value):
+		in_range = value
+		queue_redraw()
+## Would be hit by the spell being dragged.
+var in_area := false:
+	set(value):
+		in_area = value
 		queue_redraw()
 ## Targeted by an announced enemy attack.
 var danger := false:
@@ -65,8 +78,13 @@ func _draw() -> void:
 	draw_rect(rect, base)
 	if reachable:
 		draw_rect(rect, REACHABLE)
+	if in_range:
+		draw_rect(rect, IN_RANGE)
 	if danger:
 		_draw_danger(rect)
+	if in_area:
+		draw_rect(rect, IN_AREA)
+		draw_rect(rect, AREA_LINE, false, maxf(3.0, size.x * 0.05))
 	if on_path:
 		draw_circle(size / 2.0, size.x * 0.09, PATH_DOT)
 	if selected:

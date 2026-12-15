@@ -2,6 +2,10 @@
 
 [ext_resource type="Script" path="res://src/battle/battle.gd" id="1_battle"]
 [ext_resource type="Script" path="res://src/battle/board.gd" id="2_board"]
+[ext_resource type="Script" path="res://src/battle/spell_slot.gd" id="3_slot"]
+[ext_resource type="Resource" path="res://data/spells/strike.tres" id="4_strike"]
+[ext_resource type="Resource" path="res://data/spells/burst.tres" id="5_burst"]
+[ext_resource type="Resource" path="res://data/spells/push.tres" id="6_push"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
 bg_color = Color(0.94902, 0.756863, 0.305882, 1)
@@ -32,6 +36,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_battle")
+spells = Array[Resource]([ExtResource("4_strike"), ExtResource("5_burst"), ExtResource("6_push")])
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -73,37 +78,43 @@ layout_mode = 0
 mouse_filter = 2
 color = Color(0.145098, 0.164706, 0.219608, 1)
 
-[node name="StatsLabel" type="Label" parent="BottomBar"]
-unique_name_in_owner = true
+[node name="Margin" type="MarginContainer" parent="BottomBar"]
 layout_mode = 1
-anchors_preset = 4
-anchor_top = 0.5
-anchor_bottom = 0.5
-offset_left = 40.0
-offset_top = -90.0
-offset_right = 440.0
-offset_bottom = 90.0
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 24
+
+[node name="Rows" type="VBoxContainer" parent="BottomBar/Margin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 24
+
+[node name="InfoRow" type="HBoxContainer" parent="BottomBar/Margin/Rows"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 24
+
+[node name="StatsLabel" type="Label" parent="BottomBar/Margin/Rows/InfoRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.956863, 0.945098, 0.909804, 1)
-theme_override_font_sizes/font_size = 48
-text = "HP 10 / 10
-MP 3 / 3"
+theme_override_font_sizes/font_size = 42
+text = "HP 10/10   ·   MP 3/3
+Mana 4/4"
 vertical_alignment = 1
 
-[node name="EndTurnButton" type="Button" parent="BottomBar"]
+[node name="EndTurnButton" type="Button" parent="BottomBar/Margin/Rows/InfoRow"]
 unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 6
-anchor_left = 1.0
-anchor_top = 0.5
-anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -420.0
-offset_top = -85.0
-offset_right = -40.0
-offset_bottom = 85.0
-grow_horizontal = 0
-grow_vertical = 2
+custom_minimum_size = Vector2(320, 130)
+layout_mode = 2
 theme_override_colors/font_color = Color(0.105882, 0.121569, 0.164706, 1)
 theme_override_colors/font_hover_color = Color(0.105882, 0.121569, 0.164706, 1)
 theme_override_colors/font_pressed_color = Color(0.105882, 0.121569, 0.164706, 1)
@@ -114,8 +125,45 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_button")
 theme_override_styles/focus = SubResource("StyleBoxFlat_button")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_pressed")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_disabled")
-theme_override_font_sizes/font_size = 52
+theme_override_font_sizes/font_size = 48
 text = "End turn"
+
+[node name="SlotRow" type="HBoxContainer" parent="BottomBar/Margin/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="Slot1" type="Control" parent="BottomBar/Margin/Rows/SlotRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3_slot")
+index = 0
+empty_label = ""
+
+[node name="Slot2" type="Control" parent="BottomBar/Margin/Rows/SlotRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3_slot")
+index = 1
+empty_label = ""
+
+[node name="Slot3" type="Control" parent="BottomBar/Margin/Rows/SlotRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3_slot")
+index = 2
+empty_label = ""
+
+[node name="UltimateSlot" type="Control" parent="BottomBar/Margin/Rows/SlotRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3_slot")
+index = -1
+empty_label = "Ultimate"
 
 [node name="GameOver" type="Control" parent="."]
 unique_name_in_owner = true

@@ -1,34 +1,36 @@
 extends Control
 ## Battle screen. Owns the CombatState, lays the screen out inside the phone's
-## safe area (notch, home bar), turns drags into moves and plays back the
-## events of the enemy turn.
+## safe area (notch, home bar), turns drags into moves and spells, and plays
+## back the events the state returns.
 ##
 ## Moving: press on your character, drag to a blue tile, release.
+## Casting: press on a spell slot, drag onto a highlighted tile, release.
 ## Releasing anywhere else cancels.
 
-enum Mode { IDLE, DRAG_MOVE, BUSY }
+enum Mode { IDLE, DRAG_MOVE, DRAG_SPELL, BUSY }
 
 const PLAYER_COLOR := Color("#f2c14e")
 const ENEMY_COLOR := Color("#e0524a")
-const EVENT_PAUSE := 0.25
+const EVENT_PAUSE := 0.15
 
 @export var columns := 5
 @export var rows := 7
 @export var obstacles: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
 @export var player_start := Vector2i(2, 6)
 @export var enemy_start := Vector2i(2, 0)
-@export var turns_to_survive := 8
+## The three equipped spells, in slot order.
+@export var spells: Array[SpellData] = []
 ## Share of the safe height used by the turn display at the top.
-@export_range(0.0, 0.2) var top_bar_ratio := 0.07
-## Share of the safe height reserved under the grid for actions and spells.
-@export_range(0.0, 0.4) var bottom_bar_ratio := 0.18
+@export_range(0.0, 0.2) var top_bar_ratio := 0.06
+## Share of the safe height reserved under the grid for stats and spells.
+@export_range(0.0, 0.5) var bottom_bar_ratio := 0.3
 
 var state: CombatState
 var mode := Mode.IDLE
 var player: Pawn
 var enemy: Pawn
 var ghost: Pawn
-var _reach := {}
+var _spell_index := -1
 
 @onready var board: Board = %Board
 @onready var top_bar: Control = %TopBar
@@ -36,6 +38,7 @@ var _reach := {}
 @onready var bottom_bar: Control = %BottomBar
 @onready var stats_label: Label = %StatsLabel
 @onready var end_turn_button: Button = %EndTurnButton
+@onready var slots: Array[SpellSlot] = [%Slot1, %Slot2, %Slot3, %UltimateSlot]
 @onready var game_over: Control = %GameOver
 @onready var result_label: Label = %ResultLabel
 @onready var restart_button: Button = %RestartButton
@@ -43,9 +46,13 @@ var _reach := {}
 
 func _ready() -> void:
 	board.layout_changed.connect(_snap_pawns)
-	board.drag_started.connect(_on_drag_started)
-	board.drag_moved.connect(_on_drag_moved)
-	board.drag_ended.connect(_on_drag_ended)
+	board.drag_started.connect(_on_board_drag_started)
+	board.drag_moved.connect(_on_board_drag_moved)
+	board.drag_ended.connect(_on_board_drag_ended)
+	for slot in slots:
+		slot.drag_started.connect(_on_slot_drag_started)
+		slot.drag_moved.connect(_on_slot_drag_moved)
+		slot.drag_ended.connect(_on_slot_drag_ended)
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	restart_button.pressed.connect(new_battle)
 	new_battle()
@@ -53,8 +60,7 @@ func _ready() -> void:
 
 
 func new_battle() -> void:
-	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start)
-	state.turns_to_survive = turns_to_survive
+	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start, spells)
 	mode = Mode.IDLE
 	for pawn in [player, enemy, ghost]:
 		if pawn != null:
@@ -68,6 +74,9 @@ func new_battle() -> void:
 	ghost = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
 	ghost.ghost = true
 	ghost.hide()
+	for slot in slots:
+		var has_spell := slot.index >= 0 and slot.index < state.spells.size()
+		slot.spell = state.spells[slot.index] if has_spell else null
 	_snap_pawns()
 	_refresh()
 
@@ -129,23 +138,33 @@ func _snap_pawns() -> void:
 
 # --- Display --------------------------------------------------------------
 
+## Syncs everything on screen with the state (outside of animations).
 func _refresh() -> void:
 	board.show_danger(state.telegraph)
 	player.max_hp = state.player.max_hp
 	player.hp = state.player.hp
 	enemy.max_hp = state.enemy.max_hp
 	enemy.hp = state.enemy.hp
+	_refresh_hud()
+
+
+func _refresh_hud() -> void:
 	var whose := "Your turn"
-	if state.phase == CombatState.Phase.ENEMY:
-		whose = "Enemy turn"
-	elif state.phase != CombatState.Phase.PLAYER:
+	if state.is_over():
 		whose = "Fight over"
-	turn_label.text = "Turn %d / %d   ·   %s" % [state.turn, state.turns_to_survive, whose]
-	stats_label.text = "HP %d / %d\nMP %d / %d" % [state.player.hp, state.player.max_hp, state.player.mp, state.player.max_mp]
+	elif state.phase == CombatState.Phase.ENEMY:
+		whose = "Enemy turn"
+	turn_label.text = "Turn %d   ·   %s" % [state.turn, whose]
+	stats_label.text = "HP %d/%d   ·   MP %d/%d\nMana %d/%d" % [
+		state.player.hp, state.player.max_hp, state.player.mp, state.player.max_mp,
+		state.player.mana, state.player.max_mana]
 	end_turn_button.disabled = mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER
+	for slot in slots:
+		if slot.spell != null:
+			slot.blocker = state.cast_blocker(slot.index)
 	match state.phase:
 		CombatState.Phase.WON:
-			result_label.text = "Victory\nYou survived %d turns" % state.turns_to_survive
+			result_label.text = "Victory\nEnemy defeated on turn %d" % state.turn
 			game_over.show()
 		CombatState.Phase.LOST:
 			result_label.text = "Defeat"
@@ -154,21 +173,20 @@ func _refresh() -> void:
 			game_over.hide()
 
 
-# --- Moving by drag -------------------------------------------------------
+# --- Moving: drag from the character --------------------------------------
 
-func _on_drag_started(cell: Vector2i, local_pos: Vector2) -> void:
+func _on_board_drag_started(cell: Vector2i, local_pos: Vector2) -> void:
 	if mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER:
 		return
 	if cell != state.player.pos:
 		return
 	mode = Mode.DRAG_MOVE
-	_reach = state.reachable_for_player()
-	board.show_reachable(_reach.keys())
+	board.show_reachable(state.reachable_for_player().keys())
 	ghost.position = local_pos
 	ghost.show()
 
 
-func _on_drag_moved(cell: Vector2i, local_pos: Vector2) -> void:
+func _on_board_drag_moved(cell: Vector2i, local_pos: Vector2) -> void:
 	if mode != Mode.DRAG_MOVE:
 		return
 	ghost.position = local_pos
@@ -177,7 +195,7 @@ func _on_drag_moved(cell: Vector2i, local_pos: Vector2) -> void:
 	board.show_target(cell if not path.is_empty() else Board.NO_CELL)
 
 
-func _on_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
+func _on_board_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
 	if mode != Mode.DRAG_MOVE:
 		return
 	ghost.hide()
@@ -185,13 +203,48 @@ func _on_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
 	var path := state.move_player(cell)
 	if path.is_empty():
 		mode = Mode.IDLE
-		_refresh()
+		_refresh_hud()
 		return
 	mode = Mode.BUSY
-	_refresh()
+	_refresh_hud()
 	await player.walk(_points(path))
 	mode = Mode.IDLE
 	_refresh()
+
+
+# --- Casting: drag from a spell slot --------------------------------------
+
+func _on_slot_drag_started(slot: SpellSlot, _global_pos: Vector2) -> void:
+	if mode != Mode.IDLE or slot.spell == null or state.cast_blocker(slot.index) != "":
+		return
+	mode = Mode.DRAG_SPELL
+	_spell_index = slot.index
+	board.show_range(state.cells_in_range(_spell_index))
+
+
+func _on_slot_drag_moved(_slot: SpellSlot, global_pos: Vector2) -> void:
+	if mode != Mode.DRAG_SPELL:
+		return
+	var cell := board.cell_at_global(global_pos)
+	if state.can_target(_spell_index, cell):
+		board.show_area(state.area_cells(_spell_index, cell))
+		board.show_target(cell)
+	else:
+		board.show_area([])
+		board.show_target(Board.NO_CELL)
+
+
+func _on_slot_drag_ended(_slot: SpellSlot, global_pos: Vector2) -> void:
+	if mode != Mode.DRAG_SPELL:
+		return
+	board.clear_preview()
+	var events := state.cast(_spell_index, board.cell_at_global(global_pos))
+	_spell_index = -1
+	if events.is_empty():
+		mode = Mode.IDLE
+		_refresh_hud()
+		return
+	await _play_all(events)
 
 
 # --- Enemy turn -----------------------------------------------------------
@@ -199,10 +252,19 @@ func _on_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
 func _on_end_turn_pressed() -> void:
 	if mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER:
 		return
+	var label := "Turn %d   ·   Enemy turn" % state.turn
+	await _play_all(state.end_player_turn(), label)
+
+
+# --- Event playback -------------------------------------------------------
+
+## Plays events in order with input locked. `label` overrides the turn
+## display meanwhile (the state has already moved on to the next turn).
+func _play_all(events: Array[Dictionary], label := "") -> void:
 	mode = Mode.BUSY
-	_refresh()
-	turn_label.text = "Turn %d / %d   ·   Enemy turn" % [state.turn, state.turns_to_survive]
-	var events := state.end_player_turn()
+	_refresh_hud()
+	if label != "":
+		turn_label.text = label
 	for event in events:
 		await _play(event)
 	mode = Mode.IDLE
@@ -211,18 +273,30 @@ func _on_end_turn_pressed() -> void:
 
 func _play(event: Dictionary) -> void:
 	match event["type"]:
+		"cast":
+			board.flash(event["cells"])
+			await _wait(0.3)
 		"attack":
 			board.show_danger([])
 			board.flash(event["cells"])
-			if event["hit_player"]:
-				player.hp = event["player_hp"]
-				player.hit()
-			await get_tree().create_timer(0.45).timeout
+			await _wait(0.3)
+		"damage":
+			var pawn := player if event["who"] == "player" else enemy
+			pawn.hp = event["hp"]
+			pawn.hit()
+			await _wait(0.25)
+		"push":
+			var pawn := player if event["who"] == "player" else enemy
+			await pawn.walk(_points(event["path"]))
 		"enemy_move":
 			await enemy.walk(_points(event["path"]))
 		"announce":
 			board.show_danger(event["cells"])
-	await get_tree().create_timer(EVENT_PAUSE).timeout
+	await _wait(EVENT_PAUSE)
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
 
 
 func _points(path: Array) -> Array[Vector2]:

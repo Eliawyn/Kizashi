@@ -65,6 +65,12 @@ func cell_center(cell: Vector2i) -> Vector2:
 	return origin + (Vector2(cell) + Vector2(0.5, 0.5)) * tile_size
 
 
+## Cell under a point given in canvas coordinates (e.g. a drag that started
+## on a spell slot outside the board).
+func cell_at_global(global_pos: Vector2) -> Vector2i:
+	return cell_at(get_global_transform().affine_inverse() * global_pos)
+
+
 func cell_at(local_pos: Vector2) -> Vector2i:
 	if tile_size <= 0.0:
 		return NO_CELL
@@ -86,6 +92,14 @@ func show_target(cell: Vector2i) -> void:
 	_set_flag("selected", [cell] if cell != NO_CELL else [])
 
 
+func show_range(cells: Array) -> void:
+	_set_flag("in_range", cells)
+
+
+func show_area(cells: Array) -> void:
+	_set_flag("in_area", cells)
+
+
 func show_danger(cells: Array) -> void:
 	_set_flag("danger", cells)
 
@@ -93,6 +107,8 @@ func show_danger(cells: Array) -> void:
 func clear_preview() -> void:
 	show_reachable([])
 	show_path([])
+	show_range([])
+	show_area([])
 	show_target(NO_CELL)
 
 
