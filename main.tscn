@@ -1,26 +1,34 @@
 [gd_scene format=3 uid="uid://de4tgfs3ni0vm"]
 
-[node name="Main" type="Control" unique_id=1689206638]
+[ext_resource type="Script" path="res://src/battle/battle.gd" id="1_battle"]
+[ext_resource type="Script" path="res://src/battle/board.gd" id="2_board"]
+
+[node name="Battle" type="Control"]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+script = ExtResource("1_battle")
 
-[node name="ColorRect" type="ColorRect" parent="." unique_id=1483454038]
-layout_mode = 0
-offset_right = 1077.0
-offset_bottom = 1921.0
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.105882, 0.121569, 0.164706, 1)
 
-[node name="Label" type="Label" parent="." unique_id=1269645862]
+[node name="Board" type="Control" parent="."]
+unique_name_in_owner = true
 layout_mode = 0
-offset_left = 227.0
-offset_top = 785.0
-offset_right = 857.0
-offset_bottom = 1044.0
-theme_override_colors/font_color = Color(0, 0, 0, 1)
-theme_override_font_sizes/font_size = 64
-text = "Kizashi"
-horizontal_alignment = 1
-vertical_alignment = 1
+script = ExtResource("2_board")
+
+[node name="BottomBar" type="ColorRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+mouse_filter = 2
+color = Color(0.145098, 0.164706, 0.219608, 1)
