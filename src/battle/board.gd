@@ -1,38 +1,42 @@
 class_name Board
 extends Control
-## Draws a GridState as tiles and turns taps into cell coordinates.
+## Draws a GridState as tiles, shows overlays (reach, path, danger) and turns
+## presses into drag gestures over cells.
 ## Tile size = min(width / columns, height / rows), grid centred in this
 ## control, recomputed whenever the control is resized.
 ##
-## Taps arrive as mouse clicks: on iPhone, Godot's "emulate mouse from touch"
-## (on by default) turns a touch into a left click, so one code path serves
-## both the Mac and the phone.
+## Input arrives as mouse events: on iPhone, Godot's "emulate mouse from
+## touch" (on by default) turns a finger into the left button, so one code
+## path serves both the Mac and the phone. A press keeps receiving motion and
+## release events even when the finger leaves the board.
 
-signal cell_tapped(cell: Vector2i)
+signal drag_started(cell: Vector2i, local_pos: Vector2)
+signal drag_moved(cell: Vector2i, local_pos: Vector2)
+signal drag_ended(cell: Vector2i, local_pos: Vector2)
 signal layout_changed
 
 const TILE_SCENE := preload("res://src/battle/tile.tscn")
 const NO_CELL := Vector2i(-1, -1)
 
-var state: GridState
+var grid: GridState
 var tile_size := 0.0
 var origin := Vector2.ZERO
-var selected_cell := NO_CELL
 
 var _tiles := {} # Vector2i -> Tile
+var _dragging := false
+var _drag_cell := NO_CELL
 
 
-func setup(p_state: GridState) -> void:
-	state = p_state
+func setup(p_grid: GridState) -> void:
+	grid = p_grid
 	for tile in _tiles.values():
-		tile.queue_free()
+		tile.free()
 	_tiles.clear()
-	selected_cell = NO_CELL
-	for y in state.rows:
-		for x in state.columns:
+	for y in grid.rows:
+		for x in grid.columns:
 			var tile: Tile = TILE_SCENE.instantiate()
 			tile.cell = Vector2i(x, y)
-			tile.look = Tile.Look.OBSTACLE if state.is_obstacle(tile.cell) else Tile.Look.FLOOR
+			tile.look = Tile.Look.OBSTACLE if grid.is_obstacle(tile.cell) else Tile.Look.FLOOR
 			add_child(tile)
 			move_child(tile, _tiles.size()) # tiles stay under units
 			_tiles[tile.cell] = tile
@@ -45,10 +49,10 @@ func _notification(what: int) -> void:
 
 
 func _layout() -> void:
-	if state == null:
+	if grid == null:
 		return
-	tile_size = floorf(minf(size.x / state.columns, size.y / state.rows))
-	var grid_size := Vector2(state.columns, state.rows) * tile_size
+	tile_size = floorf(minf(size.x / grid.columns, size.y / grid.rows))
+	var grid_size := Vector2(grid.columns, grid.rows) * tile_size
 	origin = ((size - grid_size) / 2.0).floor()
 	for cell: Vector2i in _tiles:
 		var tile: Tile = _tiles[cell]
@@ -65,24 +69,67 @@ func cell_at(local_pos: Vector2) -> Vector2i:
 	if tile_size <= 0.0:
 		return NO_CELL
 	var cell := Vector2i(((local_pos - origin) / tile_size).floor())
-	return cell if state.is_inside(cell) else NO_CELL
+	return cell if grid.is_inside(cell) else NO_CELL
 
 
-func select(cell: Vector2i) -> void:
-	if _tiles.has(selected_cell):
-		_tiles[selected_cell].selected = false
-	selected_cell = cell
-	if _tiles.has(cell):
-		_tiles[cell].selected = true
+# --- Overlays -------------------------------------------------------------
 
+func show_reachable(cells: Array) -> void:
+	_set_flag("reachable", cells)
+
+
+func show_path(cells: Array) -> void:
+	_set_flag("on_path", cells)
+
+
+func show_target(cell: Vector2i) -> void:
+	_set_flag("selected", [cell] if cell != NO_CELL else [])
+
+
+func show_danger(cells: Array) -> void:
+	_set_flag("danger", cells)
+
+
+func clear_preview() -> void:
+	show_reachable([])
+	show_path([])
+	show_target(NO_CELL)
+
+
+func flash(cells: Array) -> void:
+	for cell in cells:
+		if _tiles.has(cell):
+			_tiles[cell].flash()
+
+
+func _set_flag(flag: StringName, cells: Array) -> void:
+	var wanted := {}
+	for cell in cells:
+		wanted[cell] = true
+	for cell: Vector2i in _tiles:
+		var tile: Tile = _tiles[cell]
+		var value := wanted.has(cell)
+		if tile.get(flag) != value:
+			tile.set(flag, value)
+
+
+# --- Input ----------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
+	var button := event as InputEventMouseButton
+	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		var cell := cell_at(button.position)
+		if button.pressed:
+			_dragging = true
+			_drag_cell = cell
+			drag_started.emit(cell, button.position)
+		elif _dragging:
+			_dragging = false
+			drag_ended.emit(cell, button.position)
 		return
-	var cell := cell_at(click.position)
-	if cell == NO_CELL:
-		return
-	accept_event()
-	select(cell)
-	cell_tapped.emit(cell)
+	var motion := event as InputEventMouseMotion
+	if motion != null and _dragging:
+		accept_event()
+		_drag_cell = cell_at(motion.position)
+		drag_moved.emit(_drag_cell, motion.position)

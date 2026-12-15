@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_test_straight_path()
 	_test_path_around_obstacle()
 	_test_unreachable()
+	_test_reachable_and_blocked()
 	if _failures == 0:
 		print("test_grid_state: all passed")
 	quit(1 if _failures > 0 else 0)
@@ -51,3 +52,13 @@ func _test_unreachable() -> void:
 	var g = GridStateScript.new(5, 7, [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)] as Array[Vector2i])
 	_check(g.find_path(Vector2i(4, 6), Vector2i(0, 0)).is_empty(), "walled-off cell is unreachable")
 	_check(g.find_path(Vector2i(0, 0), Vector2i(9, 9)).is_empty(), "outside cell is unreachable")
+
+
+func _test_reachable_and_blocked() -> void:
+	var g = GridStateScript.new(5, 7)
+	var reach: Dictionary = g.reachable(Vector2i(2, 6), 2)
+	_check(reach[Vector2i(2, 6)] == 0, "start is at distance 0")
+	_check(reach.has(Vector2i(2, 4)) and not reach.has(Vector2i(2, 3)), "2 steps max")
+	var blocked := {Vector2i(2, 5): true}
+	_check(g.find_path(Vector2i(2, 6), Vector2i(2, 4), blocked).size() == 4, "blocked cell forces a detour")
+	_check(g.find_path(Vector2i(2, 6), Vector2i(2, 5), blocked).is_empty(), "cannot end on a blocked cell")
