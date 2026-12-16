@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"tide_push"
+display_name = "Tide Push"
+description = "Melee. Pushes an adjacent unit 2 tiles and leaves a puddle where it stood. Hitting a wall, rock or unit deals 2 damage."
+role = 2
+element = &"water"
+mana_cost = 1
+cooldown = 2
+min_range = 1
+max_range = 1
+needs_unit_target = true
+effect = 1
+push_distance = 2
+collision_damage = 2
+leaves_ground = &"water"
+ground_turns = 3
+passive_name = "Undertow Stance"
+passive_description = "Take 1 less damage while next to the enemy."
+passive_armor = 1
+passive_armor_needs_contact = true

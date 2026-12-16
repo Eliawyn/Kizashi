@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"tidal_fist"
+display_name = "Tidal Fist"
+description = "Melee. Hits an adjacent tile for 3 damage and leaves a puddle."
+role = 0
+element = &"water"
+mana_cost = 2
+min_range = 1
+max_range = 1
+damage = 3
+leaves_ground = &"water"
+ground_turns = 3
+passive_name = "Shell"
+passive_description = "Take 1 less damage from every hit."
+passive_armor = 1

@@ -43,7 +43,7 @@ func point_at(point: Vector2, p_spell: SpellData, p_detail: String, p_valid: boo
 func _draw() -> void:
 	if spell == null:
 		return
-	var accent: Color = SpellSlot.ROLE_COLORS.get(spell.role, TEXT)
+	var accent: Color = SpellSlot.accent(spell)
 	var font := get_theme_default_font()
 	_draw_card(font, accent)
 	_draw_chip(font, accent)

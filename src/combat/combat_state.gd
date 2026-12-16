@@ -8,27 +8,65 @@ extends RefCounted
 ## Turn order:
 ##   player turn  -> move with movement points, cast spells with mana,
 ##                   then End Turn
-##   enemy turn   -> 1. the attack announced last turn lands (on anyone
+##   enemy turn   -> 1. burn and the tile it stands on hurt the enemy
+##                   2. the attack announced last turn lands (on anyone
 ##                      standing there, the enemy included)
-##                   2. the enemy walks toward the player
-##                   3. it announces its next attack around the player
-##   next turn    -> movement points and mana refill, cooldowns tick down
+##                   3. the enemy walks toward the player (around fire and
+##                      steam when it can)
+##                   4. it announces its next attack around the player, or
+##                      around where it last saw them if they hide in steam;
+##                      only cells within its reach (3 tiles) are hit
+##                   5. tiles burn down: each loses a turn
+##   next turn    -> movement points and mana refill, cooldowns tick down,
+##                   then burn and the tile you stand on hurt you
+##
+## Ground tiles (one per cell):
+##   fire   2 damage to whoever walks through it or starts a turn on it
+##   water  a puddle: harmless, but a fire spell turns it into steam
+##   steam  fire + water, in either order: 2 damage when it bursts, then
+##          1 damage like fire; blocks the line of sight of spells, and the
+##          enemy cannot see a player standing in it
+##
+## Passives: each equipped spell's passive applies while it is in a slot.
+## Armor lowers the damage the player takes (some only next to the enemy),
+## but never below 1; fragility raises it.
 ##
 ## Events returned for the view, in order:
 ##   {type = "cast", spell, cells}           a spell goes off on these cells
+##   {type = "move", path}                   the player walks
 ##   {type = "attack", cells}                the announced enemy attack lands
-##   {type = "damage", who, amount, hp}      who = "player" or "enemy"
+##   {type = "damage", who, amount, hp, source}
+##                                           who = "player" or "enemy";
+##                                           source = "spell", "attack",
+##                                           "fire", "steam", "burn",
+##                                           "collision"
+##   {type = "status", who, status, turns}   turns = 0 when it wears off
+##   {type = "ground", cell, kind, turns}    kind = &"" when it clears
+##   {type = "steam", cells}                 fire and water just met here
 ##   {type = "push", who, path, collided}    a unit slides along path
 ##   {type = "enemy_move", path}
 ##   {type = "announce", cells}
 ##   {type = "end", phase}                   fight won or lost
 ##
-## Spells never hurt the caster unless their data says so (hits_caster).
+## Spells never hurt the caster unless their data says so (hits_caster),
+## and never leave a tile under the caster.
 
 enum Phase { PLAYER, ENEMY, WON, LOST }
 enum Pattern { PLUS, SQUARE, ROW, COLUMN }
 
 const PATTERN_CYCLE: Array[Pattern] = [Pattern.PLUS, Pattern.SQUARE, Pattern.ROW, Pattern.COLUMN]
+
+const FIRE := &"fire"
+const WATER := &"water"
+const STEAM := &"steam"
+const BURN := &"burn"
+## Damage for walking through or starting a turn on each tile.
+const GROUND_DAMAGE := {FIRE: 2, STEAM: 1}
+## Damage when steam appears on a unit's tile.
+const STEAM_BURST_DAMAGE := 2
+const STEAM_TURNS := 2
+## Burn damage at the start of each of the burning unit's turns.
+const BURN_DAMAGE := 1
 
 var grid: GridState
 var player: Unit
@@ -40,8 +78,17 @@ var turn := 1
 var phase := Phase.PLAYER
 var enemy_damage := 3
 var enemy_steps := 2
+## The enemy's attacks only reach this far from it: keeping your distance
+## is what ranged spells buy.
+var enemy_reach := 3
 var telegraph: Array[Vector2i] = []
 var pattern_index := 0
+## Cell -> {kind: StringName, turns: int}.
+var ground: Dictionary = {}
+## Element -> number of spells of that element cast this fight.
+var elements_cast: Dictionary = {}
+## Where the enemy last saw the player (they hide in steam).
+var last_seen := Vector2i.ZERO
 
 
 static func new_battle(p_grid: GridState, player_start: Vector2i, enemy_start: Vector2i, p_spells: Array[SpellData] = []) -> CombatState:
@@ -52,12 +99,117 @@ static func new_battle(p_grid: GridState, player_start: Vector2i, enemy_start: V
 	state.spells = p_spells.duplicate()
 	for i in state.spells.size():
 		state.cooldowns.append(0)
+	state.last_seen = player_start
 	state.announce_attack()
 	return state
 
 
 func is_over() -> bool:
 	return phase == Phase.WON or phase == Phase.LOST
+
+
+# --- Ground ---------------------------------------------------------------
+
+func ground_at(cell: Vector2i) -> StringName:
+	return ground[cell]["kind"] if ground.has(cell) else &""
+
+
+func ground_turns_at(cell: Vector2i) -> int:
+	return ground[cell]["turns"] if ground.has(cell) else 0
+
+
+func _hazards() -> Dictionary:
+	var cells := {}
+	for cell: Vector2i in ground:
+		if GROUND_DAMAGE.has(ground[cell]["kind"]):
+			cells[cell] = true
+	return cells
+
+
+func _set_ground(cell: Vector2i, kind: StringName, turns: int, events: Array[Dictionary]) -> void:
+	if kind == &"":
+		if not ground.has(cell):
+			return
+		ground.erase(cell)
+	else:
+		ground[cell] = {"kind": kind, "turns": turns}
+	events.append({"type": "ground", "cell": cell, "kind": kind, "turns": turns})
+
+
+## A spell of `element` touches `cell`, maybe leaving `leaves` there.
+## Returns true when fire and water met and made steam.
+func _touch_ground(cell: Vector2i, element: StringName, leaves: StringName, turns: int, events: Array[Dictionary]) -> bool:
+	var here := ground_at(cell)
+	var opposite := {FIRE: WATER, WATER: FIRE}
+	if element != &"" and here == opposite.get(element, &"x"):
+		_set_ground(cell, STEAM, STEAM_TURNS, events)
+		return true
+	if leaves != &"" and here != STEAM:
+		_set_ground(cell, leaves, turns, events)
+	return false
+
+
+## Damage for walking along `path` (each hazard entered hurts once).
+func _walk_hazards(unit: Unit, path: Array[Vector2i], events: Array[Dictionary]) -> void:
+	for cell in path:
+		var kind := ground_at(cell)
+		if GROUND_DAMAGE.has(kind):
+			_damage(unit, GROUND_DAMAGE[kind], String(kind), events)
+
+
+## Start of `unit`'s turn: burn ticks, then the tile it stands on hurts.
+func _start_of_turn(unit: Unit, events: Array[Dictionary]) -> void:
+	if unit.has_status(BURN):
+		_damage(unit, BURN_DAMAGE, "burn", events)
+		unit.statuses[BURN] -= 1
+		if unit.statuses[BURN] <= 0:
+			unit.statuses.erase(BURN)
+			events.append({"type": "status", "who": _name(unit), "status": BURN, "turns": 0})
+		else:
+			events.append({"type": "status", "who": _name(unit), "status": BURN, "turns": unit.statuses[BURN]})
+	var kind := ground_at(unit.pos)
+	if GROUND_DAMAGE.has(kind):
+		_damage(unit, GROUND_DAMAGE[kind], String(kind), events)
+
+
+func _burn_down_ground(events: Array[Dictionary]) -> void:
+	var cells := ground.keys()
+	cells.sort()
+	for cell: Vector2i in cells:
+		var turns: int = ground[cell]["turns"] - 1
+		if turns <= 0:
+			_set_ground(cell, &"", 0, events)
+		else:
+			_set_ground(cell, ground[cell]["kind"], turns, events)
+
+
+# --- Passives -------------------------------------------------------------
+
+## Armor from equipped spells right now (contact armor only next to the
+## enemy).
+func player_armor() -> int:
+	var armor := 0
+	var in_contact := _distance(player.pos, enemy.pos) <= 1
+	for spell in spells:
+		if spell.passive_armor_needs_contact and not in_contact:
+			continue
+		armor += spell.passive_armor
+	return armor
+
+
+func player_fragility() -> int:
+	var total := 0
+	for spell in spells:
+		total += spell.passive_fragility
+	return total
+
+
+## Damage the player would take from a hit of `amount` right now. Armor
+## never brings a hit below 1.
+func damage_to_player(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	return maxi(1, amount + player_fragility() - player_armor())
 
 
 # --- Movement -------------------------------------------------------------
@@ -69,22 +221,66 @@ func reachable_for_player() -> Dictionary:
 	return grid.reachable(player.pos, player.mp, _blocked_for(player))
 
 
+## Shortest path to `to`, going around fire and steam when that fits in
+## the movement points left.
 func path_for_player(to: Vector2i) -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
 	if not reachable_for_player().has(to):
 		return path
-	return grid.find_path(player.pos, to, _blocked_for(player))
+	var blocked := _blocked_for(player)
+	var safe := _path_around_hazards(player.pos, to, blocked)
+	if not safe.is_empty() and safe.size() <= player.mp:
+		return safe
+	return grid.find_path(player.pos, to, blocked)
 
 
-## Moves the player if `to` is reachable. Returns the walked path (empty when
-## the move is refused).
-func move_player(to: Vector2i) -> Array[Vector2i]:
+## Moves the player if `to` is reachable. Returns the events: a "move"
+## then any damage from tiles walked through (empty when refused).
+func move(to: Vector2i) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
 	var path := path_for_player(to)
 	if path.is_empty():
-		return path
+		return events
 	player.mp -= path.size()
 	player.pos = to
+	events.append({"type": "move", "path": path})
+	_walk_hazards(player, path, events)
+	_check_end(events)
+	return events
+
+
+## Same as `move`, returning only the walked path (empty when refused).
+func move_player(to: Vector2i) -> Array[Vector2i]:
+	var events := move(to)
+	var path: Array[Vector2i] = []
+	if not events.is_empty():
+		path.assign(events[0]["path"])
 	return path
+
+
+## Damage the player would take by moving to `to` and ending the turn
+## there right away (tiles crossed, the announced attack, burn, tiles at
+## the start of next turn). The state is left untouched.
+func preview_move_damage(to: Vector2i) -> int:
+	var saved := snapshot()
+	var events: Array[Dictionary] = []
+	var total := 0
+	if to != player.pos:
+		events = move(to)
+	if to == player.pos or not events.is_empty():
+		events.append_array(end_player_turn())
+		for event in events:
+			if event["type"] == "damage" and event["who"] == "player":
+				total += event["amount"]
+	restore(saved)
+	return total
+
+
+func _path_around_hazards(from: Vector2i, to: Vector2i, blocked: Dictionary) -> Array[Vector2i]:
+	var avoid := blocked.duplicate()
+	avoid.merge(_hazards())
+	avoid.erase(to)
+	return grid.find_path(from, to, avoid)
 
 
 # --- Spells ---------------------------------------------------------------
@@ -105,7 +301,8 @@ func cast_blocker(index: int) -> String:
 	return ""
 
 
-## Cells spell `index` can target from where the player stands.
+## Cells spell `index` can target from where the player stands: within
+## range, not a rock, and not behind steam.
 func cells_in_range(index: int) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	var spell := spells[index]
@@ -113,15 +310,35 @@ func cells_in_range(index: int) -> Array[Vector2i]:
 		for x in grid.columns:
 			var cell := Vector2i(x, y)
 			var distance := _distance(player.pos, cell)
-			if distance >= spell.min_range and distance <= spell.max_range and not grid.is_obstacle(cell):
+			if distance >= spell.min_range and distance <= spell.max_range and not grid.is_obstacle(cell) and has_line_of_sight(player.pos, cell):
 				cells.append(cell)
 	return cells
+
+
+## False when a steam tile stands strictly between `from` and `to`.
+## The line runs centre to centre; touching a corner does not block.
+func has_line_of_sight(from: Vector2i, to: Vector2i) -> bool:
+	var steps := maxi(absi(to.x - from.x), absi(to.y - from.y)) * 4
+	if steps == 0:
+		return true
+	var a := Vector2(from) + Vector2(0.5, 0.5)
+	var b := Vector2(to) + Vector2(0.5, 0.5)
+	for i in range(1, steps):
+		var point := a.lerp(b, float(i) / steps)
+		var cell := Vector2i(point.floor())
+		if cell != from and cell != to and ground_at(cell) == STEAM:
+			return false
+	return true
 
 
 func can_target(index: int, target: Vector2i) -> bool:
 	if cast_blocker(index) != "" or not cells_in_range(index).has(target):
 		return false
-	if spells[index].needs_unit_target and _unit_at(target) == null:
+	var spell := spells[index]
+	var unit := _unit_at(target)
+	if spell.needs_unit_target and unit == null:
+		return false
+	if spell.requires_target_status != &"" and (unit == null or unit == player or not unit.has_status(spell.requires_target_status)):
 		return false
 	return true
 
@@ -146,6 +363,8 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 	player.mana -= spell.mana_cost
 	# Cooldown 2 cast on turn 1: ready again on turn 3.
 	cooldowns[index] = spell.cooldown
+	if spell.element != &"":
+		elements_cast[spell.element] = elements_cast.get(spell.element, 0) + 1
 	var cells := area_cells(index, target)
 	events.append({"type": "cast", "spell": index, "cells": cells})
 	match spell.effect:
@@ -154,13 +373,42 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 				if unit == player and not spell.hits_caster:
 					continue
 				if cells.has(unit.pos):
-					_damage(unit, spell.damage, events)
+					_damage(unit, spell.damage, "spell", events)
+					_apply_status(unit, spell, events)
 		SpellData.Effect.PUSH:
 			var unit := _unit_at(target)
 			if unit != null:
 				_push(unit, target - player.pos, spell.push_distance, spell.collision_damage, events)
+	if spell.consumes_target_status and spell.requires_target_status != &"":
+		var unit := _unit_at(target)
+		if unit != null and unit.has_status(spell.requires_target_status):
+			unit.statuses.erase(spell.requires_target_status)
+			events.append({"type": "status", "who": _name(unit), "status": spell.requires_target_status, "turns": 0})
+	_spell_ground(spell, cells, events)
 	_check_end(events)
 	return events
+
+
+func _apply_status(unit: Unit, spell: SpellData, events: Array[Dictionary]) -> void:
+	if spell.applies_status == &"" or spell.status_turns <= 0 or not unit.is_alive():
+		return
+	unit.statuses[spell.applies_status] = maxi(unit.statuses.get(spell.applies_status, 0), spell.status_turns)
+	events.append({"type": "status", "who": _name(unit), "status": spell.applies_status, "turns": unit.statuses[spell.applies_status]})
+
+
+## Fire and water meet, tiles are left, steam bursts on whoever stands in
+## the new steam (never the caster).
+func _spell_ground(spell: SpellData, cells: Array[Vector2i], events: Array[Dictionary]) -> void:
+	var steamed: Array[Vector2i] = []
+	for cell in cells:
+		var leaves := spell.leaves_ground if cell != player.pos else &""
+		if _touch_ground(cell, spell.element, leaves, spell.ground_turns, events):
+			steamed.append(cell)
+	if steamed.is_empty():
+		return
+	events.append({"type": "steam", "cells": steamed})
+	if steamed.has(enemy.pos) and enemy.is_alive():
+		_damage(enemy, STEAM_BURST_DAMAGE, "steam", events)
 
 
 ## What casting spell `index` on `target` would do, without doing it: the
@@ -176,6 +424,7 @@ func preview_cast(index: int, target: Vector2i) -> Array[Dictionary]:
 
 ## Slides `unit` up to `distance` tiles along `direction` (one step at a
 ## time). Stopping early on a wall, rock or unit deals `collision_damage`.
+## Tiles slid through hurt as if walked.
 func _push(unit: Unit, direction: Vector2i, distance: int, collision_damage: int, events: Array[Dictionary]) -> void:
 	var step := Vector2i(signi(direction.x), signi(direction.y))
 	var path: Array[Vector2i] = []
@@ -188,8 +437,9 @@ func _push(unit: Unit, direction: Vector2i, distance: int, collision_damage: int
 		unit.pos = next
 		path.append(next)
 	events.append({"type": "push", "who": _name(unit), "path": path, "collided": collided})
+	_walk_hazards(unit, path, events)
 	if collided:
-		_damage(unit, collision_damage, events)
+		_damage(unit, collision_damage, "collision", events)
 
 
 # --- End of turn ----------------------------------------------------------
@@ -201,41 +451,57 @@ func end_player_turn() -> Array[Dictionary]:
 		return events
 	phase = Phase.ENEMY
 
+	_start_of_turn(enemy, events)
+	if _check_end(events):
+		return events
+
 	if not telegraph.is_empty():
 		events.append({"type": "attack", "cells": telegraph.duplicate()})
 		for unit in [player, enemy]:
 			if telegraph.has(unit.pos):
-				_damage(unit, enemy_damage, events)
+				_damage(unit, enemy_damage, "attack", events)
 		telegraph.clear()
 		if _check_end(events):
 			return events
 
+	if player_visible():
+		last_seen = player.pos
 	var path := _enemy_path()
 	if not path.is_empty():
 		enemy.pos = path.back()
 		events.append({"type": "enemy_move", "path": path})
+		_walk_hazards(enemy, path, events)
+		if _check_end(events):
+			return events
 
 	announce_attack()
 	events.append({"type": "announce", "cells": telegraph.duplicate()})
+	_burn_down_ground(events)
 	turn += 1
 	player.mp = player.max_mp
 	player.mana = player.max_mana
 	for i in cooldowns.size():
 		cooldowns[i] = maxi(0, cooldowns[i] - 1)
 	phase = Phase.PLAYER
+	_start_of_turn(player, events)
+	_check_end(events)
 	return events
 
 
-func _damage(unit: Unit, amount: int, events: Array[Dictionary]) -> void:
+func _damage(unit: Unit, amount: int, source: String, events: Array[Dictionary]) -> void:
+	if unit == player:
+		amount = damage_to_player(amount)
 	if amount <= 0:
 		return
 	unit.take_damage(amount)
-	events.append({"type": "damage", "who": _name(unit), "amount": amount, "hp": unit.hp})
+	events.append({"type": "damage", "who": _name(unit), "amount": amount, "hp": unit.hp, "source": source})
 
 
 ## Ends the fight if someone fell. The player losing wins over the enemy
 ## falling at the same time.
 func _check_end(events: Array[Dictionary]) -> bool:
+	if is_over():
+		return true
 	if not player.is_alive():
 		phase = Phase.LOST
 	elif not enemy.is_alive():
@@ -248,13 +514,24 @@ func _check_end(events: Array[Dictionary]) -> bool:
 
 # --- Enemy ----------------------------------------------------------------
 
-## Picks the next pattern in the cycle and centres it on the player.
+## The enemy cannot see a player standing in steam.
+func player_visible() -> bool:
+	return ground_at(player.pos) != STEAM
+
+
+## Where the enemy aims and walks: the player, or where it last saw them.
+func enemy_target() -> Vector2i:
+	return player.pos if player_visible() else last_seen
+
+
+## Picks the next pattern in the cycle and centres it on the enemy's
+## target, keeping only the cells within the enemy's reach.
 func announce_attack() -> void:
 	var pattern: Pattern = PATTERN_CYCLE[pattern_index % PATTERN_CYCLE.size()]
 	pattern_index += 1
 	telegraph.clear()
-	for cell in pattern_cells(pattern, player.pos):
-		if grid.is_walkable(cell) and cell != enemy.pos:
+	for cell in pattern_cells(pattern, enemy_target()):
+		if grid.is_walkable(cell) and cell != enemy.pos and _distance(cell, enemy.pos) <= enemy_reach:
 			telegraph.append(cell)
 
 
@@ -278,13 +555,19 @@ func pattern_cells(pattern: Pattern, center: Vector2i) -> Array[Vector2i]:
 	return cells
 
 
-## Up to `enemy_steps` tiles toward the player, stopping next to them.
+## Up to `enemy_steps` tiles toward its target, stopping next to it and
+## going around fire and steam when the detour costs at most 2 tiles.
 func _enemy_path() -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
-	if _distance(enemy.pos, player.pos) <= 1:
+	var target := enemy_target()
+	if _distance(enemy.pos, target) <= 1:
 		return path
-	var full := grid.find_path(enemy.pos, player.pos)
-	full.pop_back() # never step onto the player
+	var blocked := {} if target == player.pos else {player.pos: true}
+	var full := grid.find_path(enemy.pos, target, blocked)
+	var safe := _path_around_hazards(enemy.pos, target, blocked)
+	if not safe.is_empty() and (full.is_empty() or safe.size() <= full.size() + 2):
+		full = safe
+	full.pop_back() # never step onto the target
 	for i in mini(enemy_steps, full.size()):
 		path.append(full[i])
 	return path
@@ -316,21 +599,26 @@ static func _distance(a: Vector2i, b: Vector2i) -> int:
 # --- Copy and restore (prepares per-turn saves and rewind) ---------------
 
 func snapshot() -> Dictionary:
-	var spell_paths: Array[String] = []
-	for spell in spells:
-		spell_paths.append(spell.resource_path)
+	var ground_copy := {}
+	for cell: Vector2i in ground:
+		ground_copy[cell] = ground[cell].duplicate()
 	return {
 		"grid": grid.to_dict(),
 		"player": player.to_dict(),
 		"enemy": enemy.to_dict(),
-		"spells": spell_paths,
+		# Spell resources are read-only data: sharing them is safe.
+		"spells": spells.duplicate(),
 		"cooldowns": cooldowns.duplicate(),
 		"turn": turn,
 		"phase": phase,
 		"enemy_damage": enemy_damage,
 		"enemy_steps": enemy_steps,
+		"enemy_reach": enemy_reach,
 		"telegraph": telegraph.duplicate(),
 		"pattern_index": pattern_index,
+		"ground": ground_copy,
+		"elements_cast": elements_cast.duplicate(),
+		"last_seen": last_seen,
 	}
 
 
@@ -338,13 +626,17 @@ func restore(data: Dictionary) -> void:
 	grid = GridState.from_dict(data["grid"])
 	player = Unit.from_dict(data["player"])
 	enemy = Unit.from_dict(data["enemy"])
-	spells.clear()
-	for path: String in data["spells"]:
-		spells.append(load(path))
+	spells.assign(data["spells"])
 	cooldowns.assign(data["cooldowns"])
 	turn = data["turn"]
 	phase = data["phase"]
 	enemy_damage = data["enemy_damage"]
 	enemy_steps = data["enemy_steps"]
+	enemy_reach = data["enemy_reach"]
 	telegraph.assign(data["telegraph"])
 	pattern_index = data["pattern_index"]
+	ground.clear()
+	for cell: Vector2i in data["ground"]:
+		ground[cell] = data["ground"][cell].duplicate()
+	elements_cast = data["elements_cast"].duplicate()
+	last_seen = data["last_seen"]

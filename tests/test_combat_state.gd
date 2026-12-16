@@ -19,6 +19,17 @@ func _initialize() -> void:
 	_test_enemy_hit_by_own_attack()
 	_test_lose_at_zero_hp()
 	_test_snapshot_restore()
+	_test_enemy_reach()
+	_test_elements_counted()
+	_test_burn_and_target_condition()
+	_test_fire_tile()
+	_test_paths_avoid_fire()
+	_test_steam_both_orders()
+	_test_steam_blocks_sight()
+	_test_steam_hides_player()
+	_test_passives()
+	_test_move_preview()
+	_test_spell_files()
 	if _failures == 0:
 		print("test_combat_state: all passed")
 	quit(1 if _failures > 0 else 0)
@@ -30,10 +41,50 @@ func _check(condition: bool, label: String) -> void:
 		printerr("FAIL: ", label)
 
 
-func _battle() -> CombatState:
+## Rule tests build their spells here, so balance changes in data/spells
+## do not break them.
+func _spell(id: StringName, fields: Dictionary) -> SpellData:
+	var spell := SpellData.new()
+	spell.id = id
+	spell.display_name = String(id)
+	for key: String in fields:
+		spell.set(key, fields[key])
+	return spell
+
+
+const PLUS_AREA: Array[Vector2i] = [Vector2i(0, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+
+func _strike() -> SpellData:
+	return _spell(&"strike", {"mana_cost": 2, "min_range": 1, "max_range": 3, "damage": 3})
+
+
+func _burst() -> SpellData:
+	return _spell(&"burst", {"role": SpellData.Role.AREA, "mana_cost": 3, "cooldown": 1, "available_from_turn": 3, "min_range": 1, "max_range": 3, "area": PLUS_AREA, "damage": 3})
+
+
+func _pusher() -> SpellData:
+	return _spell(&"push", {"role": SpellData.Role.PLACEMENT, "mana_cost": 1, "cooldown": 2, "min_range": 1, "max_range": 1, "needs_unit_target": true, "effect": SpellData.Effect.PUSH, "push_distance": 2, "collision_damage": 2})
+
+
+## A fight where the enemy reaches the whole grid, as in milestones 2-3.
+func _battle(spells: Array[SpellData] = []) -> CombatState:
+	if spells.is_empty():
+		spells = [_strike(), _burst(), _pusher()]
 	var obstacles: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
-	var spells: Array[SpellData] = [load("res://data/spells/strike.tres"), load("res://data/spells/burst.tres"), load("res://data/spells/push.tres")]
-	return CombatState.new_battle(GridState.new(5, 7, obstacles), Vector2i(2, 6), Vector2i(2, 0), spells)
+	var s := CombatState.new_battle(GridState.new(5, 7, obstacles), Vector2i(2, 6), Vector2i(2, 0), spells)
+	s.enemy_reach = 99
+	s.pattern_index = 0
+	s.announce_attack()
+	return s
+
+
+func _damage_by(events: Array[Dictionary], who: String) -> int:
+	var total := 0
+	for e in events:
+		if e["type"] == "damage" and e["who"] == who:
+			total += e["amount"]
+	return total
 
 const STRIKE := 0
 const BURST := 1
@@ -195,3 +246,164 @@ func _test_snapshot_restore() -> void:
 	s.restore(a)
 	s.end_player_turn()
 	_check(s.snapshot() == after_first, "replaying a turn is deterministic")
+
+
+func _test_enemy_reach() -> void:
+	var s := CombatState.new_battle(GridState.new(5, 7), Vector2i(2, 6), Vector2i(2, 0))
+	_check(s.telegraph.is_empty(), "enemy 6 tiles away cannot reach you: %s" % [s.telegraph])
+	s.enemy.pos = Vector2i(2, 3)
+	s.pattern_index = 0
+	s.announce_attack()
+	_check(s.telegraph.has(Vector2i(2, 6)) and not s.telegraph.has(Vector2i(1, 6)), "plus clipped to 3 tiles from the enemy: %s" % [s.telegraph])
+
+
+func _test_elements_counted() -> void:
+	var fire := _spell(&"f", {"element": SpellData.FIRE, "mana_cost": 1, "max_range": 3, "damage": 1})
+	var water := _spell(&"w", {"element": SpellData.WATER, "mana_cost": 1, "max_range": 3, "damage": 1})
+	var s := _battle([fire, water, _strike()])
+	s.cast(0, Vector2i(2, 5))
+	s.cast(0, Vector2i(2, 5))
+	s.cast(1, Vector2i(2, 5))
+	s.cast(2, Vector2i(2, 5)) # no element
+	_check(s.elements_cast == {SpellData.FIRE: 2, SpellData.WATER: 1}, "elements cast are counted: %s" % [s.elements_cast])
+
+
+func _test_burn_and_target_condition() -> void:
+	var bolt := _spell(&"bolt", {"element": SpellData.FIRE, "mana_cost": 1, "max_range": 4, "damage": 2, "applies_status": &"burn", "status_turns": 2})
+	var scald := _spell(&"scald", {"element": SpellData.WATER, "mana_cost": 1, "max_range": 4, "damage": 5, "requires_target_status": &"burn", "consumes_target_status": true})
+	var s := _battle([bolt, scald, _strike()])
+	s.enemy.pos = Vector2i(2, 3)
+	_check(not s.can_target(1, Vector2i(2, 3)), "scald refused on an enemy that is not burning")
+	s.cast(0, Vector2i(2, 3))
+	_check(s.enemy.has_status(&"burn") and s.enemy.statuses[&"burn"] == 2, "bolt burns for 2 turns")
+	_check(s.can_target(1, Vector2i(2, 3)), "scald allowed on a burning enemy")
+	var events := s.end_player_turn()
+	_check(events[0]["type"] == "damage" and events[0]["source"] == "burn" and events[0]["who"] == "enemy", "burn ticks at the start of the enemy turn")
+	_check(s.enemy.statuses[&"burn"] == 1, "one burn turn left")
+	s.player.hp = 99
+	s.end_player_turn()
+	_check(not s.enemy.has_status(&"burn"), "burn wears off")
+	_check(s.enemy.hp == 12 - 2 - 1 - 1, "bolt 2 + burn 1 + 1: %d" % s.enemy.hp)
+	var t := _battle([bolt, scald, _strike()])
+	t.enemy.pos = Vector2i(2, 3)
+	t.cast(0, Vector2i(2, 3))
+	t.cast(1, Vector2i(2, 3))
+	_check(t.enemy.hp == 12 - 2 - 5 and not t.enemy.has_status(&"burn"), "scald hits 5 and puts the burn out")
+
+
+func _test_fire_tile() -> void:
+	var flames := _spell(&"flames", {"element": SpellData.FIRE, "role": SpellData.Role.AREA, "mana_cost": 1, "max_range": 3, "area": PLUS_AREA, "damage": 0, "leaves_ground": &"fire", "ground_turns": 2})
+	var s := _battle([flames])
+	s.cast(0, Vector2i(2, 5)) # plus around (2,5) touches your tile (2,6)
+	_check(s.ground_at(Vector2i(2, 5)) == &"fire" and s.ground_at(Vector2i(2, 4)) == &"fire", "fire left on the area")
+	_check(s.ground_at(Vector2i(2, 6)) == &"", "no fire under the caster")
+	var events := s.move(Vector2i(2, 4)) # the detour would take 4 MP: walks through
+	_check(_damage_by(events, "player") > 0, "walking into fire hurts: %s" % [events])
+	# Enemy standing on fire at the start of its turn.
+	var t := _battle([flames])
+	t.enemy.pos = Vector2i(2, 4)
+	t.cast(0, Vector2i(2, 5))
+	t.player.hp = 99
+	events = t.end_player_turn()
+	_check(events[0]["type"] == "damage" and events[0]["source"] == "fire" and events[0]["who"] == "enemy", "enemy on fire at the start of its turn")
+	# Burns out after its turns.
+	_check(t.ground_turns_at(Vector2i(2, 5)) == 1, "fire 2 turns: 1 left after a round")
+	t.end_player_turn()
+	_check(t.ground_at(Vector2i(2, 5)) == &"", "fire gone after 2 rounds")
+
+
+func _test_paths_avoid_fire() -> void:
+	var s := _battle()
+	s.ground[Vector2i(2, 5)] = {"kind": &"fire", "turns": 3}
+	s.player.mp = 4
+	var path := s.path_for_player(Vector2i(2, 4))
+	_check(path.size() == 4 and not path.has(Vector2i(2, 5)), "player path goes around fire when MP allow: %s" % [path])
+	s.player.mp = 2
+	path = s.path_for_player(Vector2i(2, 4))
+	_check(path.has(Vector2i(2, 5)), "no detour without MP, walks through: %s" % [path])
+
+
+func _test_steam_both_orders() -> void:
+	var fire := _spell(&"fire", {"element": SpellData.FIRE, "mana_cost": 1, "max_range": 3, "damage": 0, "leaves_ground": &"fire"})
+	var water := _spell(&"water", {"element": SpellData.WATER, "mana_cost": 1, "max_range": 3, "damage": 0, "leaves_ground": &"water"})
+	var s := _battle([fire, water])
+	s.enemy.pos = Vector2i(2, 4)
+	s.cast(0, Vector2i(2, 4))
+	_check(s.ground_at(Vector2i(2, 4)) == &"fire", "fire first")
+	var events := s.cast(1, Vector2i(2, 4))
+	_check(s.ground_at(Vector2i(2, 4)) == &"steam", "water on fire makes steam")
+	_check(_damage_by(events, "enemy") == CombatState.STEAM_BURST_DAMAGE, "steam bursts on the enemy: %s" % [events])
+	var t := _battle([fire, water])
+	t.cast(1, Vector2i(2, 4))
+	_check(t.ground_at(Vector2i(2, 4)) == &"water", "puddle first")
+	t.cast(0, Vector2i(2, 4))
+	_check(t.ground_at(Vector2i(2, 4)) == &"steam", "fire on a puddle makes steam")
+	t.player.hp = 99
+	t.end_player_turn()
+	t.end_player_turn()
+	_check(t.ground_at(Vector2i(2, 4)) == &"", "steam fades after 2 rounds")
+
+
+func _test_steam_blocks_sight() -> void:
+	var s := _battle()
+	_check(s.cells_in_range(0).has(Vector2i(2, 3)), "clear line of sight")
+	s.ground[Vector2i(2, 4)] = {"kind": &"steam", "turns": 2}
+	_check(not s.cells_in_range(0).has(Vector2i(2, 3)), "steam blocks the tile behind it")
+	_check(s.cells_in_range(0).has(Vector2i(2, 4)), "the steam tile itself can be targeted")
+	_check(s.cells_in_range(0).has(Vector2i(1, 4)), "diagonal lines past the steam stay open")
+
+
+func _test_steam_hides_player() -> void:
+	var s := _battle()
+	s.player.hp = 99
+	s.end_player_turn() # enemy sees you at (2,6)
+	s.ground[Vector2i(0, 6)] = {"kind": &"steam", "turns": 2}
+	s.move_player(Vector2i(0, 6))
+	_check(not s.player_visible(), "hidden in steam")
+	var events := s.end_player_turn()
+	_check(s.last_seen == Vector2i(2, 6), "enemy remembers where it saw you")
+	_check(s.telegraph.has(Vector2i(2, 6)) or s.telegraph.has(Vector2i(2, 5)), "next attack aims at the last seen tile: %s" % [s.telegraph])
+	_check(_damage_by(events, "player") >= 1, "steam hurts you at the start of your turn")
+
+
+func _test_passives() -> void:
+	var guard := _spell(&"guard", {"max_range": 1, "passive_armor": 2, "passive_armor_needs_contact": true})
+	var exposed := _spell(&"exposed", {"max_range": 4, "passive_fragility": 1})
+	var s := _battle([guard, exposed])
+	_check(s.damage_to_player(3) == 4, "away from the enemy: fragility only, 3 -> 4")
+	s.enemy.pos = Vector2i(2, 5)
+	_check(s.damage_to_player(3) == 2, "next to the enemy: armor 2 and fragility 1, 3 -> 2")
+	_check(s.damage_to_player(1) == 1, "armor never brings a hit below 1")
+	s.enemy.pos = Vector2i(1, 6)
+	s.pattern_index = 0
+	s.announce_attack() # plus on (2,6)
+	s.end_player_turn()
+	_check(s.player.hp == 8, "announced attack at contact deals 2: %d" % s.player.hp)
+
+
+func _test_move_preview() -> void:
+	var s := _battle()
+	var before := s.snapshot()
+	_check(s.preview_move_damage(Vector2i(2, 6)) == 3, "staying in the plus costs 3")
+	_check(s.preview_move_damage(Vector2i(0, 5)) == 0, "dodging costs nothing")
+	_check(s.snapshot() == before, "move preview leaves the state untouched")
+
+
+func _test_spell_files() -> void:
+	var dir := DirAccess.open("res://data/spells")
+	var count := 0
+	var elements := {}
+	var melee := false
+	var ranged := false
+	for file in dir.get_files():
+		if not file.ends_with(".tres"):
+			continue
+		var spell: SpellData = load("res://data/spells/" + file)
+		count += 1
+		elements[spell.element] = true
+		_check(spell.passive_name != "", "%s has a passive" % file)
+		melee = melee or (spell.is_melee() and spell.passive_armor > 0)
+		ranged = ranged or (not spell.is_melee() and spell.passive_fragility > 0)
+	_check(count >= 6 and count <= 7, "six to seven spells: %d" % count)
+	_check(elements.has(SpellData.FIRE) and elements.has(SpellData.WATER), "fire and water spells")
+	_check(melee and ranged, "a melee spell with armor and a ranged one with fragility")

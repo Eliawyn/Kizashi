@@ -10,6 +10,8 @@ const STEP_TIME := 0.12
 const HP_BACK := Color(0, 0, 0, 0.55)
 const HP_FILL := Color("#7ed37b")
 const HP_LOSS := Color("#ff5a4a")
+const SAFE := Color("#7ed37b")
+const BURN := Color("#ff8a3d")
 
 @export var color := Color("#f2c14e")
 @export var shape := Shape.CIRCLE
@@ -32,29 +34,40 @@ var preview_damage := 0:
 	set(value):
 		preview_damage = value
 		queue_redraw()
-## Draws only the outline-free body, semi-transparent (drag preview).
+## Semi-transparent body without health bar (drag preview). While
+## moving, `preview_damage` on the ghost is what ending the turn there
+## would cost ("Safe" when nothing).
 var ghost := false:
 	set(value):
 		ghost = value
-		modulate.a = 0.5 if value else 1.0
+		queue_redraw()
+## Burn turns left (0 = not burning): a flame badge with the count.
+var burn := 0:
+	set(value):
+		burn = value
 		queue_redraw()
 
 var _tween: Tween
 
 
 func _draw() -> void:
-	var outline := color.darkened(0.45)
+	var body := Color(color, 0.5) if ghost else color
+	var outline := Color(color.darkened(0.45), body.a)
 	var line := maxf(2.0, radius * 0.12)
 	match shape:
 		Shape.CIRCLE:
-			draw_circle(Vector2.ZERO, radius, color)
+			draw_circle(Vector2.ZERO, radius, body)
 			draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, outline, line, true)
 		Shape.DIAMOND:
 			var r := radius * 1.1
 			var points := PackedVector2Array([Vector2(0, -r), Vector2(r, 0), Vector2(0, r), Vector2(-r, 0)])
-			draw_colored_polygon(points, color)
+			draw_colored_polygon(points, body)
 			points.append(points[0])
 			draw_polyline(points, outline, line, true)
+	if burn > 0 and not ghost:
+		_draw_burn()
+	if ghost and preview_damage >= 0 and max_hp == 0:
+		_label("-%d" % preview_damage if preview_damage > 0 else "Safe", HP_LOSS if preview_damage > 0 else SAFE)
 	if max_hp > 0 and not ghost:
 		var bar := Rect2(Vector2(-radius, radius * 1.2), Vector2(radius * 2.0, maxf(4.0, radius * 0.22)))
 		var after := maxi(0, hp - preview_damage)
@@ -64,12 +77,29 @@ func _draw() -> void:
 			var from := bar.size.x * float(after) / max_hp
 			var to := bar.size.x * clampf(float(hp) / max_hp, 0.0, 1.0)
 			draw_rect(Rect2(bar.position + Vector2(from, 0), Vector2(to - from, bar.size.y)), HP_LOSS)
-			var text := "KO" if after == 0 else "-%d" % preview_damage
-			var font := ThemeDB.fallback_font
-			var font_size := int(radius * 1.1)
-			var at := Vector2(-radius * 2.0, -radius * 1.2)
-			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, int(radius * 0.18), Color.BLACK)
-			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, HP_LOSS)
+			_label("KO" if after == 0 else "-%d" % preview_damage, HP_LOSS)
+
+
+func _label(text: String, text_color: Color) -> void:
+	var font := ThemeDB.fallback_font
+	var font_size := int(radius * 1.1)
+	var at := Vector2(-radius * 2.0, -radius * 1.2)
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, int(radius * 0.18), Color.BLACK)
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, radius * 4.0, font_size, text_color)
+
+
+## Small flame with the turns left, at the top right of the unit.
+func _draw_burn() -> void:
+	var c := Vector2(radius * 1.0, -radius * 0.9)
+	var r := radius * 0.6
+	draw_circle(c, r, BURN.darkened(0.55))
+	draw_arc(c, r, 0.0, TAU, 24, BURN, maxf(2.0, r * 0.15), true)
+	var flame := PackedVector2Array([Vector2(-r * 0.6, r * 0.6), Vector2(0, -r * 0.85), Vector2(r * 0.6, r * 0.6)])
+	draw_colored_polygon(PackedVector2Array([c + flame[0], c + flame[1], c + flame[2]]), BURN)
+	var font := ThemeDB.fallback_font
+	var font_size := int(r * 1.3)
+	draw_string_outline(font, c + Vector2(-r, font_size * 0.45), str(burn), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, font_size, int(r * 0.25), Color.BLACK)
+	draw_string(font, c + Vector2(-r, font_size * 0.45), str(burn), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, font_size, Color.WHITE)
 
 
 func is_moving() -> bool:

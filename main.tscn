@@ -4,9 +4,14 @@
 [ext_resource type="Script" path="res://src/battle/board.gd" id="2_board"]
 [ext_resource type="Script" path="res://src/battle/spell_slot.gd" id="3_slot"]
 [ext_resource type="Script" path="res://src/battle/spell_cursor.gd" id="7_cursor"]
-[ext_resource type="Resource" path="res://data/spells/strike.tres" id="4_strike"]
-[ext_resource type="Resource" path="res://data/spells/burst.tres" id="5_burst"]
-[ext_resource type="Resource" path="res://data/spells/push.tres" id="6_push"]
+[ext_resource type="Script" path="res://src/battle/loadout.gd" id="8_loadout"]
+[ext_resource type="Resource" path="res://data/spells/searing_palm.tres" id="10_palm"]
+[ext_resource type="Resource" path="res://data/spells/ember_bolt.tres" id="11_bolt"]
+[ext_resource type="Resource" path="res://data/spells/flame_burst.tres" id="12_burst"]
+[ext_resource type="Resource" path="res://data/spells/tide_push.tres" id="13_push"]
+[ext_resource type="Resource" path="res://data/spells/splash.tres" id="14_splash"]
+[ext_resource type="Resource" path="res://data/spells/scald.tres" id="15_scald"]
+[ext_resource type="Resource" path="res://data/spells/tidal_fist.tres" id="16_fist"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
 bg_color = Color(0.94902, 0.756863, 0.305882, 1)
@@ -37,7 +42,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_battle")
-spells = Array[Resource]([ExtResource("4_strike"), ExtResource("5_burst"), ExtResource("6_push")])
+spells = Array[Resource]([ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("16_fist")])
+spell_pool = Array[Resource]([ExtResource("10_palm"), ExtResource("16_fist"), ExtResource("13_push"), ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("14_splash"), ExtResource("15_scald")])
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -107,7 +113,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.956863, 0.945098, 0.909804, 1)
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 32
 text = "HP 10/10   ·   MP 3/3
 Mana 4/4"
 vertical_alignment = 1
@@ -228,3 +234,32 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_pressed")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_disabled")
 theme_override_font_sizes/font_size = 56
 text = "Play again"
+
+[node name="ChangeSpellsButton" type="Button" parent="GameOver/Center/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(460, 170)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(0.105882, 0.121569, 0.164706, 1)
+theme_override_colors/font_hover_color = Color(0.105882, 0.121569, 0.164706, 1)
+theme_override_colors/font_pressed_color = Color(0.105882, 0.121569, 0.164706, 1)
+theme_override_colors/font_focus_color = Color(0.105882, 0.121569, 0.164706, 1)
+theme_override_colors/font_disabled_color = Color(0.55, 0.58, 0.65, 1)
+theme_override_styles/normal = SubResource("StyleBoxFlat_button")
+theme_override_styles/hover = SubResource("StyleBoxFlat_button")
+theme_override_styles/focus = SubResource("StyleBoxFlat_button")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_pressed")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_disabled")
+theme_override_font_sizes/font_size = 56
+text = "Change spells"
+
+[node name="Loadout" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("8_loadout")

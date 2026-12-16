@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"scald"
+display_name = "Scald"
+description = "Only on a burning enemy: 5 damage and puts the burn out."
+role = 0
+element = &"water"
+mana_cost = 2
+min_range = 1
+max_range = 3
+requires_target_status = &"burn"
+damage = 5
+consumes_target_status = true
+passive_name = "Exposed"
+passive_description = "Take 1 more damage from every hit."
+passive_fragility = 1

@@ -6,6 +6,7 @@ extends Control
 ## Moving: press on your character, drag to a blue tile, release.
 ## Casting: press on a spell slot, drag onto a highlighted tile, release.
 ## Releasing anywhere else cancels.
+## Before each fight a spell picker chooses the three equipped spells.
 
 enum Mode { IDLE, DRAG_MOVE, DRAG_SPELL, BUSY }
 
@@ -18,8 +19,10 @@ const EVENT_PAUSE := 0.15
 @export var obstacles: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
 @export var player_start := Vector2i(2, 6)
 @export var enemy_start := Vector2i(2, 0)
-## The three equipped spells, in slot order.
+## The three equipped spells, in slot order (the picker's starting choice).
 @export var spells: Array[SpellData] = []
+## Every spell the picker offers.
+@export var spell_pool: Array[SpellData] = []
 ## Share of the safe height used by the turn display at the top.
 @export_range(0.0, 0.2) var top_bar_ratio := 0.06
 ## Share of the safe height reserved under the grid for stats and spells.
@@ -33,6 +36,7 @@ var ghost: Pawn
 ## Where a pushed unit would end up, shown while aiming a push.
 var push_ghost: Pawn
 var _spell_index := -1
+var _move_preview_cell := Board.NO_CELL
 
 @onready var board: Board = %Board
 @onready var top_bar: Control = %TopBar
@@ -45,6 +49,8 @@ var _spell_index := -1
 @onready var game_over: Control = %GameOver
 @onready var result_label: Label = %ResultLabel
 @onready var restart_button: Button = %RestartButton
+@onready var change_spells_button: Button = %ChangeSpellsButton
+@onready var loadout: Loadout = %Loadout
 
 
 func _ready() -> void:
@@ -58,8 +64,22 @@ func _ready() -> void:
 		slot.drag_ended.connect(_on_slot_drag_ended)
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	restart_button.pressed.connect(new_battle)
+	change_spells_button.pressed.connect(_open_loadout)
+	loadout.confirmed.connect(_on_loadout_confirmed)
 	new_battle()
 	_layout()
+	_open_loadout()
+
+
+func _open_loadout() -> void:
+	game_over.hide()
+	loadout.open(spell_pool, spells)
+
+
+func _on_loadout_confirmed(picked: Array[SpellData]) -> void:
+	spells = picked
+	loadout.hide()
+	new_battle()
 
 
 func new_battle() -> void:
@@ -80,6 +100,7 @@ func new_battle() -> void:
 	push_ghost = _make_pawn(ENEMY_COLOR, Pawn.Shape.DIAMOND)
 	push_ghost.ghost = true
 	push_ghost.hide()
+	push_ghost.preview_damage = -1
 	ghost.hide()
 	for slot in slots:
 		var has_spell := slot.index >= 0 and slot.index < state.spells.size()
@@ -151,10 +172,13 @@ func _snap_pawns() -> void:
 ## Syncs everything on screen with the state (outside of animations).
 func _refresh() -> void:
 	board.show_danger(state.telegraph)
+	board.show_ground(state.ground)
 	player.max_hp = state.player.max_hp
 	player.hp = state.player.hp
+	player.burn = state.player.statuses.get(CombatState.BURN, 0)
 	enemy.max_hp = state.enemy.max_hp
 	enemy.hp = state.enemy.hp
+	enemy.burn = state.enemy.statuses.get(CombatState.BURN, 0)
 	_refresh_hud()
 
 
@@ -165,9 +189,11 @@ func _refresh_hud() -> void:
 	elif state.phase == CombatState.Phase.ENEMY:
 		whose = "Enemy turn"
 	turn_label.text = "Turn %d   ·   %s" % [state.turn, whose]
-	stats_label.text = "HP %d/%d   ·   MP %d/%d\nMana %d/%d" % [
+	stats_label.text = "HP %d/%d  ·  MP %d/%d  ·  Mana %d/%d\nCast: fire %d  ·  water %d\n%s" % [
 		state.player.hp, state.player.max_hp, state.player.mp, state.player.max_mp,
-		state.player.mana, state.player.max_mana]
+		state.player.mana, state.player.max_mana,
+		state.elements_cast.get(SpellData.FIRE, 0), state.elements_cast.get(SpellData.WATER, 0),
+		_passive_text()]
 	end_turn_button.disabled = mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER
 	for slot in slots:
 		if slot.spell != null:
@@ -183,6 +209,25 @@ func _refresh_hud() -> void:
 			game_over.hide()
 
 
+## What the passives do right now, in numbers: how hard the enemy's
+## attack would hit you here, and at contact when that differs.
+func _passive_text() -> String:
+	var text := "Enemy hit: %d" % state.damage_to_player(state.enemy_damage)
+	var contact := 0
+	for spell in state.spells:
+		if spell.passive_armor_needs_contact:
+			contact += spell.passive_armor
+	var in_contact := CombatState._distance(state.player.pos, state.enemy.pos) <= 1
+	if contact > 0 and not in_contact:
+		var at_contact := maxi(1, state.enemy_damage + state.player_fragility() - state.player_armor() - contact)
+		text += "  (%d at contact)" % at_contact
+	elif contact > 0:
+		text += "  (guarded)"
+	if not state.player_visible():
+		text += "  ·  hidden"
+	return text
+
+
 # --- Moving: drag from the character --------------------------------------
 
 func _on_board_drag_started(cell: Vector2i, local_pos: Vector2) -> void:
@@ -193,6 +238,8 @@ func _on_board_drag_started(cell: Vector2i, local_pos: Vector2) -> void:
 	mode = Mode.DRAG_MOVE
 	board.show_reachable(state.reachable_for_player().keys())
 	ghost.position = local_pos
+	ghost.preview_damage = -1
+	_move_preview_cell = Board.NO_CELL
 	ghost.show()
 
 
@@ -203,6 +250,12 @@ func _on_board_drag_moved(cell: Vector2i, local_pos: Vector2) -> void:
 	var path := state.path_for_player(cell)
 	board.show_path(path)
 	board.show_target(cell if not path.is_empty() else Board.NO_CELL)
+	# What ending the turn on this tile would cost (tiles crossed, the
+	# announced attack with passives, burn, the tile next turn).
+	if cell != _move_preview_cell:
+		_move_preview_cell = cell
+		var valid := not path.is_empty() or cell == state.player.pos
+		ghost.preview_damage = state.preview_move_damage(cell) if valid else -1
 
 
 func _on_board_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
@@ -210,16 +263,12 @@ func _on_board_drag_ended(cell: Vector2i, _local_pos: Vector2) -> void:
 		return
 	ghost.hide()
 	board.clear_preview()
-	var path := state.move_player(cell)
-	if path.is_empty():
+	var events := state.move(cell)
+	if events.is_empty():
 		mode = Mode.IDLE
 		_refresh_hud()
 		return
-	mode = Mode.BUSY
-	_refresh_hud()
-	await player.walk(_points(path))
-	mode = Mode.IDLE
-	_refresh()
+	await _play_all(events)
 
 
 # --- Casting: drag from a spell slot --------------------------------------
@@ -272,10 +321,18 @@ func _aim(global_pos: Vector2) -> void:
 	board.show_target(cell)
 	var damage := {"player": 0, "enemy": 0}
 	var detail := ""
+	var extras: Array[String] = []
 	for event in events:
 		match event["type"]:
 			"damage":
 				damage[event["who"]] += event["amount"]
+			"status":
+				if event["turns"] > 0:
+					extras.append("Burns %d" % event["turns"])
+				else:
+					extras.append("Puts out burn")
+			"steam":
+				extras.append("Steam ×%d" % event["cells"].size())
 			"push":
 				var path: Array = event["path"]
 				board.show_path(path)
@@ -288,6 +345,8 @@ func _aim(global_pos: Vector2) -> void:
 	if damage["enemy"] > 0:
 		var hit := "%d damage" % damage["enemy"]
 		detail = hit if detail == "" else "%s · %s" % [detail, hit]
+	for extra in extras:
+		detail = extra if detail == "" else "%s · %s" % [detail, extra]
 	if detail == "":
 		detail = "No target hit"
 	spell_cursor.point_at(global_pos, spell, detail, true)
@@ -296,9 +355,15 @@ func _aim(global_pos: Vector2) -> void:
 func _why_not(cell: Vector2i) -> String:
 	if cell == Board.NO_CELL:
 		return "Drop on the grid"
+	var spell := state.spells[_spell_index]
 	if not state.cells_in_range(_spell_index).has(cell):
+		var distance := CombatState._distance(state.player.pos, cell)
+		if distance >= spell.min_range and distance <= spell.max_range and not state.grid.is_obstacle(cell):
+			return "Steam blocks sight"
 		return "Out of range"
-	if state.spells[_spell_index].needs_unit_target:
+	if spell.requires_target_status == CombatState.BURN:
+		return "Needs a burning enemy"
+	if spell.needs_unit_target:
 		return "Needs a unit"
 	return "Can't cast here"
 
@@ -339,6 +404,18 @@ func _play_all(events: Array[Dictionary], label := "") -> void:
 func _play(event: Dictionary) -> void:
 	match event["type"]:
 		"cast":
+			board.flash(event["cells"])
+			await _wait(0.3)
+		"move":
+			await player.walk(_points(event["path"]))
+		"status":
+			var pawn := player if event["who"] == "player" else enemy
+			if event["status"] == CombatState.BURN:
+				pawn.burn = event["turns"]
+		"ground":
+			board.set_ground(event["cell"], event["kind"], event["turns"])
+			return # many at once: no pause
+		"steam":
 			board.flash(event["cells"])
 			await _wait(0.3)
 		"attack":

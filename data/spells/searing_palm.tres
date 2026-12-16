@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"searing_palm"
+display_name = "Searing Palm"
+description = "Melee. Hits an adjacent tile for 4 damage."
+role = 0
+element = &"fire"
+mana_cost = 2
+min_range = 1
+max_range = 1
+damage = 4
+passive_name = "Ember Guard"
+passive_description = "Take 1 less damage while next to the enemy."
+passive_armor = 1
+passive_armor_needs_contact = true

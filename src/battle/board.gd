@@ -104,6 +104,24 @@ func show_danger(cells: Array) -> void:
 	_set_flag("danger", cells)
 
 
+## Syncs every tile's ground with `ground` (cell -> {kind, turns}).
+func show_ground(ground: Dictionary) -> void:
+	for cell: Vector2i in _tiles:
+		var tile: Tile = _tiles[cell]
+		var kind: StringName = ground[cell]["kind"] if ground.has(cell) else &""
+		var turns: int = ground[cell]["turns"] if ground.has(cell) else 0
+		if tile.ground != kind:
+			tile.ground = kind
+		if tile.ground_turns != turns:
+			tile.ground_turns = turns
+
+
+func set_ground(cell: Vector2i, kind: StringName, turns: int) -> void:
+	if _tiles.has(cell):
+		_tiles[cell].ground = kind
+		_tiles[cell].ground_turns = turns
+
+
 func clear_preview() -> void:
 	show_reachable([])
 	show_path([])
