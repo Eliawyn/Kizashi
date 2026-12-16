@@ -79,19 +79,19 @@ func _draw() -> void:
 		draw_style_box(box, rect)
 		_text(font, empty_label, rect.position.y + rect.size.y * 0.5 + line * 0.35, line, TEXT_DIM, rect)
 		return
-	var ready := blocker == ""
+	var is_ready := blocker == ""
 	box.border_width_top = int(size.y * 0.07)
 	box.border_color = accent(spell)
 	if held:
 		box.set_border_width_all(int(size.y * 0.05))
 		box.border_color = TEXT
-	if not ready:
+	if not is_ready:
 		box.bg_color = BACKGROUND.darkened(0.3)
 	draw_style_box(box, rect)
-	var color := TEXT if ready else TEXT_DIM
+	var color := TEXT if is_ready else TEXT_DIM
 	_text(font, spell.display_name, rect.position.y + rect.size.y * 0.38, line * 1.1, color, rect)
 	_text(font, "%d mana · %s" % [spell.mana_cost, spell.range_text()], rect.position.y + rect.size.y * 0.62, line * 0.85, color, rect)
-	_text(font, "Ready" if ready else blocker, rect.position.y + rect.size.y * 0.85, line * 0.8, Color("#7ed37b") if ready else Color("#e0a35a"), rect)
+	_text(font, "Ready" if is_ready else blocker, rect.position.y + rect.size.y * 0.85, line * 0.8, Color("#7ed37b") if is_ready else Color("#e0a35a"), rect)
 
 
 ## Centred text, shrunk to fit the slot's width.

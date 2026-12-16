@@ -42,8 +42,11 @@ func open(p_pool: Array[SpellData], previous: Array[SpellData]) -> void:
 
 
 func _build() -> void:
+	# Remove now, free later: the Back button rebuilding the screen is
+	# still inside its own `pressed` signal.
 	for child in get_children():
-		child.free()
+		remove_child(child)
+		child.queue_free()
 	var back := ColorRect.new()
 	back.color = BACKGROUND
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
