@@ -7,10 +7,13 @@ extends Control
 ## Casting: press on a spell slot, drag onto a highlighted tile, release.
 ## Releasing anywhere else cancels.
 ##
-## A run: the spell picker chooses the starting build, then one fight per
-## enemy in `enemies`, in order. Each won fight opens the reward screen
-## (take a spell in place of one, or skip). Health is full at the start
-## of every fight. Losing offers to retry the fight or start a new run.
+## A run: tap to start on the home screen, then one fight per enemy in
+## `enemies`, in order, each one tougher. You start with the basic
+## `starter_spells`; each won fight opens the reward screen with two
+## spells of the next tier (take one in place of an equipped spell, or
+## skip). Health is full at the start of every fight. Each fight opens
+## with a card naming the enemy, until tapped. Losing offers to retry the
+## fight or go back to the home screen.
 
 enum Mode { IDLE, DRAG_MOVE, DRAG_SPELL, BUSY }
 
@@ -23,9 +26,9 @@ const EVENT_PAUSE := 0.15
 @export var obstacles: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
 @export var player_start := Vector2i(2, 6)
 @export var enemy_start := Vector2i(2, 0)
-## The three equipped spells, in slot order (the picker's starting choice).
-@export var spells: Array[SpellData] = []
-## Every spell the picker and the rewards offer.
+## The three spells every run starts with, in slot order.
+@export var starter_spells: Array[SpellData] = []
+## Spells the rewards offer, by their tier.
 @export var spell_pool: Array[SpellData] = []
 ## The ultimate in its own slot, unlocked by its element pips.
 @export var ultimate_spell: SpellData
@@ -45,12 +48,15 @@ var ghost: Pawn
 var push_ghost: Pawn
 var _spell_index := -1
 var _move_preview_cell := Board.NO_CELL
+## The equipped spells, in slot order.
+var spells: Array[SpellData] = []
 ## Index of the current fight in `enemies`.
 var fight := 0
 ## Set once the end of the fight has been handled (reward opened).
 var _fight_done := false
-var _banner: Label
-var _banner_tween: Tween
+## Enemy intro: a dimmed screen with a card; a tap dismisses it.
+var _intro: Control
+var _intro_card: Label
 
 @onready var board: Board = %Board
 @onready var top_bar: Control = %TopBar
@@ -64,7 +70,7 @@ var _banner_tween: Tween
 @onready var result_label: Label = %ResultLabel
 @onready var restart_button: Button = %RestartButton
 @onready var change_spells_button: Button = %ChangeSpellsButton
-@onready var loadout: Loadout = %Loadout
+@onready var home: Home = %Home
 @onready var reward: Reward = %Reward
 
 
@@ -79,24 +85,25 @@ func _ready() -> void:
 		slot.drag_ended.connect(_on_slot_drag_ended)
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
 	restart_button.pressed.connect(new_battle)
-	change_spells_button.pressed.connect(_open_loadout)
-	loadout.confirmed.connect(_on_loadout_confirmed)
+	change_spells_button.pressed.connect(_open_home)
+	home.started.connect(_start_run)
 	reward.finished.connect(_on_reward_finished)
-	_make_banner()
+	_make_intro()
+	spells = starter_spells.duplicate()
 	new_battle()
 	_layout()
-	_open_loadout()
+	_open_home()
 
 
-## New run: pick the starting spells.
-func _open_loadout() -> void:
+func _open_home() -> void:
 	game_over.hide()
-	loadout.open(spell_pool, spells)
+	_intro.hide()
+	home.show()
 
 
-func _on_loadout_confirmed(picked: Array[SpellData]) -> void:
-	spells = picked
-	loadout.hide()
+func _start_run() -> void:
+	home.hide()
+	spells = starter_spells.duplicate()
 	fight = 0
 	new_battle()
 
@@ -142,45 +149,55 @@ func new_battle() -> void:
 		slot.spell = state.spell_at(slot.index)
 	_snap_pawns()
 	_refresh()
-	if enemy_data != null and not loadout.visible and board.size.x > 0.0:
-		_show_banner("%s\n%s" % [enemy_data.display_name, enemy_data.description])
+	if enemy_data != null and not home.visible and board.size.x > 0.0:
+		_show_intro(enemy_data)
 
 
 # --- Fight intro ----------------------------------------------------------
 
-## A card over the grid naming the enemy and how it attacks; it fades on
-## its own and never blocks input.
-func _make_banner() -> void:
-	_banner = SpellCards.label("", 44, SpellCards.TEXT)
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+## Built once: a full-screen dim that swallows input, with a card over
+## the grid. Tapping anywhere closes it.
+func _make_intro() -> void:
+	_intro = Control.new()
+	_intro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intro.mouse_filter = Control.MOUSE_FILTER_STOP
+	_intro.gui_input.connect(_on_intro_input)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_intro.add_child(dim)
+	_intro_card = SpellCards.label("", 44, SpellCards.TEXT)
+	_intro_card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_intro_card.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.06, 0.07, 0.1, 0.92)
+	box.bg_color = Color(0.06, 0.07, 0.1, 0.96)
 	box.set_corner_radius_all(24)
-	box.set_content_margin_all(36)
-	_banner.add_theme_stylebox_override("normal", box)
-	_banner.hide()
-	add_child(_banner)
-	move_child(_banner, spell_cursor.get_index())
+	box.set_content_margin_all(40)
+	_intro_card.add_theme_stylebox_override("normal", box)
+	_intro.add_child(_intro_card)
+	_intro.hide()
+	add_child(_intro)
+	move_child(_intro, spell_cursor.get_index())
 
 
-func _show_banner(text: String) -> void:
-	if _banner_tween != null:
-		_banner_tween.kill()
-	var banner_size := Vector2(board.size.x * 0.86, board.size.y * 0.24)
-	_banner.text = text
-	_banner.size = banner_size
+## "Fight 2/4", the enemy's name in its colour and how it attacks.
+func _show_intro(data: EnemyData) -> void:
+	_intro_card.text = "Fight %d/%d\n%s\n%s\n\nTap to fight" % [fight + 1, enemies.size(), data.display_name, data.description]
+	var card_size := Vector2(board.size.x * 0.88, board.size.y * 0.36)
+	_intro_card.size = card_size
 	# Measured again now that it has its width (else it keeps the height
 	# of a one-word-per-line wrap).
-	_banner.update_minimum_size()
-	_banner.size = banner_size
-	_banner.position = board.position + (board.size - banner_size) / 2.0
-	_banner.modulate = Color.WHITE
-	_banner.show()
-	_banner_tween = _banner.create_tween()
-	_banner_tween.tween_interval(2.2)
-	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
-	_banner_tween.tween_callback(_banner.hide)
+	_intro_card.update_minimum_size()
+	_intro_card.size = card_size
+	_intro_card.position = board.position + (board.size - _intro_card.size) / 2.0
+	_intro.show()
+
+
+func _on_intro_input(event: InputEvent) -> void:
+	if SpellCards.is_tap(event):
+		_intro.accept_event()
+		_intro.hide()
 
 
 func _make_pawn(color: Color, shape: Pawn.Shape) -> Pawn:
@@ -283,7 +300,7 @@ func _refresh_hud() -> void:
 			result_label.text = "Defeat\n%s" % _fight_name()
 			restart_button.text = "Retry fight"
 			restart_button.show()
-			change_spells_button.text = "New run"
+			change_spells_button.text = "Home"
 			game_over.show()
 		_:
 			game_over.hide()
@@ -303,10 +320,10 @@ func _on_fight_won() -> void:
 	if fight + 1 >= enemies.size():
 		result_label.text = "Run cleared!\n%d fights won" % enemies.size()
 		restart_button.hide()
-		change_spells_button.text = "New run"
+		change_spells_button.text = "Home"
 		game_over.show()
 		return
-	reward.open(spell_pool, spells, "Fight %d won" % (fight + 1))
+	reward.open(spell_pool, spells, "Fight %d won" % (fight + 1), fight + 1)
 
 
 ## What the passives do right now, in numbers: how hard the enemy's

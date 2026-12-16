@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"tidal_fist"
 display_name = "Tidal Fist"
 description = "3 damage next to you. Leaves a puddle."
+tier = 1
 role = 0
 element = &"water"
 mana_cost = 2

@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"searing_palm"
 display_name = "Searing Palm"
 description = "4 damage to an adjacent enemy."
+tier = 1
 role = 0
 element = &"fire"
 mana_cost = 2

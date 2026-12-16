@@ -17,6 +17,9 @@ const WATER := &"water"
 @export var display_name := ""
 @export_multiline var description := ""
 @export var role := Role.ATTACK
+## Reward tier: offered after winning fight `tier` (1 = first fight).
+## 0 = a starting spell, never offered.
+@export var tier := 0
 ## &"fire" or &"water"; empty means no element. A fire spell hitting a
 ## puddle, or a water spell hitting a fire tile, turns that tile into steam.
 @export var element: StringName = &""

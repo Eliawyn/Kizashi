@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"scald"
 display_name = "Scald"
 description = "5 damage to a burning enemy."
+tier = 3
 role = 0
 element = &"water"
 mana_cost = 2

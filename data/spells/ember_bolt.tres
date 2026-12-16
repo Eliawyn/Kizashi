@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"ember_bolt"
 display_name = "Ember Bolt"
 description = "2 damage from afar. Burns for 3 turns."
+tier = 2
 role = 0
 element = &"fire"
 mana_cost = 2

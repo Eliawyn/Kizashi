@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"flame_dash"
 display_name = "Flame Dash"
 description = "Jump up to 3 tiles. Leaves fire behind."
+tier = 2
 role = 2
 element = &"fire"
 mana_cost = 1

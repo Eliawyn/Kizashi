@@ -21,17 +21,22 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
-## Offers two spells from `pool` that are not equipped (fewer if the
-## pool runs out). `title` heads the first step (e.g. "Fight 1 won").
-func open(pool: Array[SpellData], p_equipped: Array[SpellData], title: String) -> void:
+## Offers two spells of `tier` from `pool` that are not equipped,
+## topped up from the tiers below when there are not enough (better
+## spells unlock as the run goes on). `title` heads the first step.
+func open(pool: Array[SpellData], p_equipped: Array[SpellData], title: String, tier: int) -> void:
 	equipped = p_equipped.duplicate()
 	_title = title
-	var candidates: Array[SpellData] = []
-	for spell in pool:
-		if not equipped.has(spell):
-			candidates.append(spell)
-	candidates.shuffle()
-	offers = candidates.slice(0, 2)
+	offers.clear()
+	for level in range(tier, 0, -1):
+		var candidates: Array[SpellData] = []
+		for spell in pool:
+			if spell.tier == level and not equipped.has(spell) and not offers.has(spell):
+				candidates.append(spell)
+		candidates.shuffle()
+		for spell in candidates:
+			if offers.size() < 2:
+				offers.append(spell)
 	_choice = null
 	_build()
 	show()

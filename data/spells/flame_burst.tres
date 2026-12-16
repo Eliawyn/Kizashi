@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"flame_burst"
 display_name = "Flame Burst"
 description = "2 damage in a cross and burns. Leaves fire that burns whoever touches it."
+tier = 3
 role = 1
 element = &"fire"
 mana_cost = 3

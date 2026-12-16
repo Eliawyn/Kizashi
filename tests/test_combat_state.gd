@@ -419,7 +419,21 @@ func _test_spell_files() -> void:
 	_check(elements.has(SpellData.FIRE) and elements.has(SpellData.WATER), "fire and water spells")
 	_check(melee and ranged, "a melee spell with armor and a ranged one with fragility")
 	for role in SpellData.Role.values():
-		_check(roles.get(role, 0) >= 2, "the picker offers at least 2 spells of role %d" % role)
+		_check(roles.get(role, 0) >= 2, "at least 2 spells of role %d" % role)
+	var tiers := {}
+	for file in dir.get_files():
+		if file.ends_with(".tres"):
+			var tier: int = load("res://data/spells/" + file).tier
+			tiers[tier] = tiers.get(tier, 0) + 1
+	for tier in [1, 2, 3]:
+		_check(tiers.get(tier, 0) >= 2, "rewards after fight %d offer 2 spells of that tier" % tier)
+	var starter_elements := {}
+	for file in DirAccess.open("res://data/starters").get_files():
+		if file.ends_with(".tres"):
+			var starter: SpellData = load("res://data/starters/" + file)
+			_check(starter.tier == 0, "%s is a starter, never a reward" % file)
+			starter_elements[starter.element] = true
+	_check(starter_elements.has(SpellData.FIRE) and starter_elements.has(SpellData.WATER), "starters can fill the ultimate's pips")
 
 
 func _test_jump() -> void:

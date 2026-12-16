@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"hop"
+display_name = "Hop"
+description = "Jump 2 tiles."
+role = 2
+mana_cost = 1
+cooldown = 1
+min_range = 2
+max_range = 2
+effect = 2

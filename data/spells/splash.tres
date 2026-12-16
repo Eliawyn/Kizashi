@@ -7,6 +7,7 @@ script = ExtResource("1_spell")
 id = &"splash"
 display_name = "Splash"
 description = "1 damage in a cross. Leaves puddles."
+tier = 2
 role = 1
 element = &"water"
 mana_cost = 2
