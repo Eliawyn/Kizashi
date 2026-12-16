@@ -21,11 +21,11 @@ extends RefCounted
 ##                   then burn and the tile you stand on hurt you
 ##
 ## Ground tiles (one per cell):
-##   fire   1 damage to whoever walks through it (once per move, however
-##          many fire tiles) or starts a turn on it
+##   fire   no damage of its own: whoever walks through it or starts a
+##          turn on it starts burning (2 turns, refreshed, not stacked)
 ##   water  a puddle: harmless, but a fire spell turns it into steam
 ##   steam  fire + water, in either order: 2 damage when it bursts, then
-##          1 damage like fire; blocks the line of sight of spells, and the
+##          1 damage when walked through or stood on at turn start; blocks the line of sight of spells, and the
 ##          enemy cannot see a player standing in it
 ##
 ## Passives: each equipped spell's passive applies while it is in a slot.
@@ -62,8 +62,13 @@ const FIRE := &"fire"
 const WATER := &"water"
 const STEAM := &"steam"
 const BURN := &"burn"
-## Damage for walking through or starting a turn on each tile.
-const GROUND_DAMAGE := {FIRE: 1, STEAM: 1}
+## Tiles paths go around.
+const HAZARDS := [FIRE, STEAM]
+## Damage for walking through or starting a turn on steam. Fire deals no
+## damage of its own: it sets you on fire (burn).
+const GROUND_DAMAGE := {STEAM: 1}
+## Burn turns given by touching fire (refreshed, never stacked).
+const FIRE_BURN_TURNS := 2
 ## Damage when steam appears on a unit's tile.
 const STEAM_BURST_DAMAGE := 2
 const STEAM_TURNS := 2
@@ -123,7 +128,7 @@ func ground_turns_at(cell: Vector2i) -> int:
 func _hazards() -> Dictionary:
 	var cells := {}
 	for cell: Vector2i in ground:
-		if GROUND_DAMAGE.has(ground[cell]["kind"]):
+		if HAZARDS.has(ground[cell]["kind"]):
 			cells[cell] = true
 	return cells
 
@@ -151,22 +156,37 @@ func _touch_ground(cell: Vector2i, element: StringName, leaves: StringName, turn
 	return false
 
 
-## Damage for walking along `path`: the worst tile crossed hurts once,
-## however many hazard tiles the path goes through.
+## Walking along `path`: fire crossed sets the unit burning, steam
+## crossed hurts once (however many tiles).
 func _walk_hazards(unit: Unit, path: Array[Vector2i], events: Array[Dictionary]) -> void:
 	var worst := 0
 	var source := ""
+	var fire := false
 	for cell in path:
 		var kind := ground_at(cell)
+		fire = fire or kind == FIRE
 		if GROUND_DAMAGE.has(kind) and GROUND_DAMAGE[kind] > worst:
 			worst = GROUND_DAMAGE[kind]
 			source = String(kind)
 	if worst > 0:
 		_damage(unit, worst, source, events)
+	if fire:
+		_ignite(unit, events)
 
 
-## Start of `unit`'s turn: burn ticks, then the tile it stands on hurts.
+## Burn for FIRE_BURN_TURNS, or keep a longer burn already there.
+func _ignite(unit: Unit, events: Array[Dictionary]) -> void:
+	if not unit.is_alive() or unit.statuses.get(BURN, 0) >= FIRE_BURN_TURNS:
+		return
+	unit.statuses[BURN] = FIRE_BURN_TURNS
+	events.append({"type": "status", "who": _name(unit), "status": BURN, "turns": FIRE_BURN_TURNS})
+
+
+## Start of `unit`'s turn: fire under it sets it burning, burn ticks,
+## then steam under it hurts.
 func _start_of_turn(unit: Unit, events: Array[Dictionary]) -> void:
+	if ground_at(unit.pos) == FIRE:
+		_ignite(unit, events)
 	if unit.has_status(BURN):
 		_damage(unit, BURN_DAMAGE, "burn", events)
 		unit.statuses[BURN] -= 1

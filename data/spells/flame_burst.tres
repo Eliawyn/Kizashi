@@ -6,7 +6,7 @@
 script = ExtResource("1_spell")
 id = &"flame_burst"
 display_name = "Flame Burst"
-description = "1 damage in a cross. Leaves fire and burns."
+description = "2 damage in a cross and burns. Leaves fire that burns whoever touches it."
 role = 1
 element = &"fire"
 mana_cost = 3
@@ -14,7 +14,7 @@ cooldown = 1
 min_range = 1
 max_range = 3
 area = Array[Vector2i]([Vector2i(0, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)])
-damage = 1
+damage = 2
 applies_status = &"burn"
 status_turns = 2
 leaves_ground = &"fire"

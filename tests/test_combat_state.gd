@@ -299,14 +299,16 @@ func _test_fire_tile() -> void:
 	_check(s.ground_at(Vector2i(2, 5)) == &"fire" and s.ground_at(Vector2i(2, 4)) == &"fire", "fire left on the area")
 	_check(s.ground_at(Vector2i(2, 6)) == &"", "no fire under the caster")
 	var events := s.move(Vector2i(2, 4)) # the detour would take 4 MP: walks through
-	_check(_damage_by(events, "player") > 0, "walking into fire hurts: %s" % [events])
+	_check(_damage_by(events, "player") == 0 and s.player.statuses.get(&"burn", 0) == CombatState.FIRE_BURN_TURNS, "walking through fire burns, no direct damage: %s" % [events])
+	s.move(Vector2i(2, 5)) # more fire: refreshed, not stacked
+	_check(s.player.statuses[&"burn"] == CombatState.FIRE_BURN_TURNS, "burn from fire does not stack")
 	# Enemy standing on fire at the start of its turn.
 	var t := _battle([flames])
 	t.enemy.pos = Vector2i(2, 4)
 	t.cast(0, Vector2i(2, 5))
 	t.player.hp = 99
 	events = t.end_player_turn()
-	_check(events[0]["type"] == "damage" and events[0]["source"] == "fire" and events[0]["who"] == "enemy", "enemy on fire at the start of its turn")
+	_check(events[0]["type"] == "status" and events[1]["type"] == "damage" and events[1]["source"] == "burn" and _damage_by(events, "enemy") == 1, "enemy on fire at the start of its turn: burns, 1 damage: %s" % [events.slice(0, 3)])
 	# Burns out after its turns.
 	_check(t.ground_turns_at(Vector2i(2, 5)) == 1, "fire 2 turns: 1 left after a round")
 	t.end_player_turn()
