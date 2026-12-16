@@ -12,6 +12,7 @@
 [ext_resource type="Resource" path="res://data/spells/splash.tres" id="14_splash"]
 [ext_resource type="Resource" path="res://data/spells/scald.tres" id="15_scald"]
 [ext_resource type="Resource" path="res://data/spells/tidal_fist.tres" id="16_fist"]
+[ext_resource type="Resource" path="res://data/spells/flame_dash.tres" id="17_dash"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
 bg_color = Color(0.94902, 0.756863, 0.305882, 1)
@@ -42,8 +43,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_battle")
-spells = Array[Resource]([ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("16_fist")])
-spell_pool = Array[Resource]([ExtResource("10_palm"), ExtResource("16_fist"), ExtResource("13_push"), ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("14_splash"), ExtResource("15_scald")])
+spells = Array[Resource]([ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("13_push")])
+spell_pool = Array[Resource]([ExtResource("10_palm"), ExtResource("16_fist"), ExtResource("11_bolt"), ExtResource("15_scald"), ExtResource("12_burst"), ExtResource("14_splash"), ExtResource("13_push"), ExtResource("17_dash")])
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1

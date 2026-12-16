@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"flame_dash"
+display_name = "Flame Dash"
+description = "Jump up to 3 tiles. Leaves fire behind."
+role = 2
+element = &"fire"
+mana_cost = 1
+cooldown = 2
+min_range = 2
+max_range = 3
+effect = 2
+leaves_ground = &"fire"
+ground_turns = 2
+passive_name = "Exposed"
+passive_description = "+1 damage taken."
+passive_fragility = 1

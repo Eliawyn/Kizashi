@@ -6,7 +6,7 @@
 script = ExtResource("1_spell")
 id = &"splash"
 display_name = "Splash"
-description = "Ranged plus-shaped zone: 1 damage and leaves puddles for 3 turns. Water on fire makes steam."
+description = "1 damage in a cross. Leaves puddles."
 role = 1
 element = &"water"
 mana_cost = 2
@@ -18,5 +18,5 @@ damage = 1
 leaves_ground = &"water"
 ground_turns = 3
 passive_name = "Exposed"
-passive_description = "Take 1 more damage from every hit."
+passive_description = "+1 damage taken."
 passive_fragility = 1

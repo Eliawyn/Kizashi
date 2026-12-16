@@ -6,7 +6,7 @@
 script = ExtResource("1_spell")
 id = &"tidal_fist"
 display_name = "Tidal Fist"
-description = "Melee. Hits an adjacent tile for 3 damage and leaves a puddle."
+description = "3 damage next to you. Leaves a puddle."
 role = 0
 element = &"water"
 mana_cost = 2
@@ -16,5 +16,5 @@ damage = 3
 leaves_ground = &"water"
 ground_turns = 3
 passive_name = "Shell"
-passive_description = "Take 1 less damage from every hit."
+passive_description = "-1 damage taken."
 passive_armor = 1

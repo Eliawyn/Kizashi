@@ -6,7 +6,7 @@
 script = ExtResource("1_spell")
 id = &"searing_palm"
 display_name = "Searing Palm"
-description = "Melee. Hits an adjacent tile for 4 damage."
+description = "4 damage to an adjacent enemy."
 role = 0
 element = &"fire"
 mana_cost = 2
@@ -14,6 +14,6 @@ min_range = 1
 max_range = 1
 damage = 4
 passive_name = "Ember Guard"
-passive_description = "Take 1 less damage while next to the enemy."
+passive_description = "-1 damage taken next to the enemy."
 passive_armor = 1
 passive_armor_needs_contact = true

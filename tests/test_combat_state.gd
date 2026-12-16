@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_steam_hides_player()
 	_test_passives()
 	_test_move_preview()
+	_test_jump()
 	_test_spell_files()
 	if _failures == 0:
 		print("test_combat_state: all passed")
@@ -393,6 +394,7 @@ func _test_spell_files() -> void:
 	var dir := DirAccess.open("res://data/spells")
 	var count := 0
 	var elements := {}
+	var roles := {}
 	var melee := false
 	var ranged := false
 	for file in dir.get_files():
@@ -401,9 +403,22 @@ func _test_spell_files() -> void:
 		var spell: SpellData = load("res://data/spells/" + file)
 		count += 1
 		elements[spell.element] = true
+		roles[spell.role] = roles.get(spell.role, 0) + 1
 		_check(spell.passive_name != "", "%s has a passive" % file)
 		melee = melee or (spell.is_melee() and spell.passive_armor > 0)
 		ranged = ranged or (not spell.is_melee() and spell.passive_fragility > 0)
-	_check(count >= 6 and count <= 7, "six to seven spells: %d" % count)
+	_check(count >= 6, "at least six spells: %d" % count)
 	_check(elements.has(SpellData.FIRE) and elements.has(SpellData.WATER), "fire and water spells")
 	_check(melee and ranged, "a melee spell with armor and a ranged one with fragility")
+	for role in SpellData.Role.values():
+		_check(roles.get(role, 0) >= 2, "the picker offers at least 2 spells of role %d" % role)
+
+
+func _test_jump() -> void:
+	var dash := _spell(&"dash", {"element": SpellData.FIRE, "role": SpellData.Role.PLACEMENT, "mana_cost": 1, "min_range": 2, "max_range": 3, "effect": SpellData.Effect.JUMP, "leaves_ground": &"fire", "ground_turns": 2})
+	var s := _battle([dash])
+	s.enemy.pos = Vector2i(2, 4)
+	_check(not s.can_target(0, Vector2i(2, 4)), "cannot jump onto the enemy")
+	var events := s.cast(0, Vector2i(0, 5))
+	_check(s.player.pos == Vector2i(0, 5) and events[1]["type"] == "move", "jumped to (0,5)")
+	_check(s.ground_at(Vector2i(2, 6)) == &"fire" and s.ground_at(Vector2i(0, 5)) == &"", "fire left behind, not under you")

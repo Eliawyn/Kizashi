@@ -6,7 +6,7 @@
 script = ExtResource("1_spell")
 id = &"scald"
 display_name = "Scald"
-description = "Only on a burning enemy: 5 damage and puts the burn out."
+description = "5 damage to a burning enemy."
 role = 0
 element = &"water"
 mana_cost = 2
@@ -16,5 +16,5 @@ requires_target_status = &"burn"
 damage = 5
 consumes_target_status = true
 passive_name = "Exposed"
-passive_description = "Take 1 more damage from every hit."
+passive_description = "+1 damage taken."
 passive_fragility = 1

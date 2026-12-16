@@ -333,6 +333,8 @@ func _aim(global_pos: Vector2) -> void:
 					extras.append("Puts out burn")
 			"steam":
 				extras.append("Steam ×%d" % event["cells"].size())
+			"move":
+				extras.append("Jump")
 			"push":
 				var path: Array = event["path"]
 				board.show_path(path)
@@ -365,6 +367,8 @@ func _why_not(cell: Vector2i) -> String:
 		return "Needs a burning enemy"
 	if spell.needs_unit_target:
 		return "Needs a unit"
+	if spell.effect == SpellData.Effect.JUMP:
+		return "Needs an empty tile"
 	return "Can't cast here"
 
 

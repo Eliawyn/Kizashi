@@ -5,7 +5,10 @@ extends Resource
 ## as long as it uses an existing effect.
 
 enum Role { ATTACK, AREA, PLACEMENT }
-enum Effect { DAMAGE, PUSH }
+## DAMAGE hits the area, PUSH slides the unit on the target, JUMP moves
+## the caster onto an empty target tile (any ground is left where they
+## stood).
+enum Effect { DAMAGE, PUSH, JUMP }
 
 const FIRE := &"fire"
 const WATER := &"water"

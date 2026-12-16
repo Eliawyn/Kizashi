@@ -33,7 +33,8 @@ extends RefCounted
 ##
 ## Events returned for the view, in order:
 ##   {type = "cast", spell, cells}           a spell goes off on these cells
-##   {type = "move", path}                   the player walks
+##   {type = "move", path}                   the player walks (or jumps:
+##                                           a one-tile path)
 ##   {type = "attack", cells}                the announced enemy attack lands
 ##   {type = "damage", who, amount, hp, source}
 ##                                           who = "player" or "enemy";
@@ -338,6 +339,8 @@ func can_target(index: int, target: Vector2i) -> bool:
 	var unit := _unit_at(target)
 	if spell.needs_unit_target and unit == null:
 		return false
+	if spell.effect == SpellData.Effect.JUMP and (unit != null or not grid.is_walkable(target)):
+		return false
 	if spell.requires_target_status != &"" and (unit == null or unit == player or not unit.has_status(spell.requires_target_status)):
 		return false
 	return true
@@ -379,6 +382,14 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 			var unit := _unit_at(target)
 			if unit != null:
 				_push(unit, target - player.pos, spell.push_distance, spell.collision_damage, events)
+		SpellData.Effect.JUMP:
+			var origin := player.pos
+			player.pos = target
+			events.append({"type": "move", "path": [target]})
+			if spell.leaves_ground != &"":
+				_touch_ground(origin, spell.element, spell.leaves_ground, spell.ground_turns, events)
+			_check_end(events)
+			return events
 	if spell.consumes_target_status and spell.requires_target_status != &"":
 		var unit := _unit_at(target)
 		if unit != null and unit.has_status(spell.requires_target_status):
