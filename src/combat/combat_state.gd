@@ -21,7 +21,8 @@ extends RefCounted
 ##                   then burn and the tile you stand on hurt you
 ##
 ## Ground tiles (one per cell):
-##   fire   2 damage to whoever walks through it or starts a turn on it
+##   fire   1 damage to whoever walks through it (once per move, however
+##          many fire tiles) or starts a turn on it
 ##   water  a puddle: harmless, but a fire spell turns it into steam
 ##   steam  fire + water, in either order: 2 damage when it bursts, then
 ##          1 damage like fire; blocks the line of sight of spells, and the
@@ -62,7 +63,7 @@ const WATER := &"water"
 const STEAM := &"steam"
 const BURN := &"burn"
 ## Damage for walking through or starting a turn on each tile.
-const GROUND_DAMAGE := {FIRE: 2, STEAM: 1}
+const GROUND_DAMAGE := {FIRE: 1, STEAM: 1}
 ## Damage when steam appears on a unit's tile.
 const STEAM_BURST_DAMAGE := 2
 const STEAM_TURNS := 2
@@ -150,12 +151,18 @@ func _touch_ground(cell: Vector2i, element: StringName, leaves: StringName, turn
 	return false
 
 
-## Damage for walking along `path` (each hazard entered hurts once).
+## Damage for walking along `path`: the worst tile crossed hurts once,
+## however many hazard tiles the path goes through.
 func _walk_hazards(unit: Unit, path: Array[Vector2i], events: Array[Dictionary]) -> void:
+	var worst := 0
+	var source := ""
 	for cell in path:
 		var kind := ground_at(cell)
-		if GROUND_DAMAGE.has(kind):
-			_damage(unit, GROUND_DAMAGE[kind], String(kind), events)
+		if GROUND_DAMAGE.has(kind) and GROUND_DAMAGE[kind] > worst:
+			worst = GROUND_DAMAGE[kind]
+			source = String(kind)
+	if worst > 0:
+		_damage(unit, worst, source, events)
 
 
 ## Start of `unit`'s turn: burn ticks, then the tile it stands on hurts.
