@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="EnemyData" format=3]
+
+[ext_resource type="Script" path="res://src/combat/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"brute"
+display_name = "Brute"
+description = "Walks up to you. Hits around you, close range."
+kind = 0
+max_hp = 12
+damage = 3
+steps = 2
+reach = 3
+color = Color(0.878, 0.322, 0.29, 1)
+shape = &"diamond"

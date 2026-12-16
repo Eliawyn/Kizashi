@@ -13,6 +13,12 @@
 [ext_resource type="Resource" path="res://data/spells/scald.tres" id="15_scald"]
 [ext_resource type="Resource" path="res://data/spells/tidal_fist.tres" id="16_fist"]
 [ext_resource type="Resource" path="res://data/spells/flame_dash.tres" id="17_dash"]
+[ext_resource type="Script" path="res://src/battle/reward.gd" id="9_reward"]
+[ext_resource type="Resource" path="res://data/ultimates/geyser.tres" id="20_geyser"]
+[ext_resource type="Resource" path="res://data/enemies/brute.tres" id="21_brute"]
+[ext_resource type="Resource" path="res://data/enemies/archer.tres" id="22_archer"]
+[ext_resource type="Resource" path="res://data/enemies/charger.tres" id="23_charger"]
+[ext_resource type="Resource" path="res://data/enemies/bomber.tres" id="24_bomber"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button"]
 bg_color = Color(0.94902, 0.756863, 0.305882, 1)
@@ -45,6 +51,8 @@ grow_vertical = 2
 script = ExtResource("1_battle")
 spells = Array[Resource]([ExtResource("11_bolt"), ExtResource("12_burst"), ExtResource("13_push")])
 spell_pool = Array[Resource]([ExtResource("10_palm"), ExtResource("16_fist"), ExtResource("11_bolt"), ExtResource("15_scald"), ExtResource("12_burst"), ExtResource("14_splash"), ExtResource("13_push"), ExtResource("17_dash")])
+ultimate_spell = ExtResource("20_geyser")
+enemies = Array[Resource]([ExtResource("21_brute"), ExtResource("22_archer"), ExtResource("23_charger"), ExtResource("24_bomber")])
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -71,7 +79,7 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(0.956863, 0.945098, 0.909804, 1)
 theme_override_font_sizes/font_size = 48
-text = "Turn 1 / 8   ·   Your turn"
+text = "Fight 1/4 · Brute   ·   Turn 1"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -170,7 +178,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("3_slot")
-index = -1
+index = 100
 empty_label = "Ultimate"
 
 [node name="SpellCursor" type="Control" parent="."]
@@ -264,3 +272,14 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("8_loadout")
+
+[node name="Reward" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("9_reward")

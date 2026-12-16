@@ -59,6 +59,11 @@ var danger := false:
 	set(value):
 		danger = value
 		queue_redraw()
+## Targeted by an attack landing one enemy turn later (a bomb in flight).
+var danger_later := false:
+	set(value):
+		danger_later = value
+		queue_redraw()
 var selected := false:
 	set(value):
 		selected = value
@@ -99,6 +104,8 @@ func _draw() -> void:
 		draw_rect(rect, REACHABLE)
 	if in_range:
 		draw_rect(rect, IN_RANGE)
+	if danger_later and not danger:
+		_draw_danger_later(rect)
 	if danger:
 		_draw_danger(rect)
 	if in_area:
@@ -127,6 +134,19 @@ func _draw_danger(rect: Rect2) -> void:
 		draw_line(rect.position + a, rect.position + b, DANGER_LINE, width, true)
 		t += spacing
 	draw_rect(rect, DANGER_LINE, false, maxf(3.0, w * 0.06))
+
+
+## Faint red with a thin border and a "2" (turns before it lands):
+## clearly weaker than the striped "next turn" danger.
+func _draw_danger_later(rect: Rect2) -> void:
+	var w := rect.size.x
+	draw_rect(rect, Color(DANGER_FILL, 0.16))
+	draw_rect(rect.grow(-w * 0.06), Color(DANGER_LINE, 0.7), false, maxf(2.0, w * 0.025))
+	var font := ThemeDB.fallback_font
+	var font_size := int(w * 0.24)
+	var at := rect.position + Vector2(w * 0.72, w * 0.08 + font_size * 0.8)
+	draw_string_outline(font, at, "2", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, int(w * 0.04), Color.BLACK)
+	draw_string(font, at, "2", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DANGER_LINE)
 
 
 ## Fire: orange tile with three flames. Puddle: blue tile with ripples.

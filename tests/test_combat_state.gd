@@ -31,6 +31,12 @@ func _initialize() -> void:
 	_test_move_preview()
 	_test_jump()
 	_test_spell_files()
+	_test_archer()
+	_test_charger_hits_and_slams()
+	_test_charger_pushed_keeps_facing()
+	_test_bomber_two_turn_delay()
+	_test_enemy_files()
+	_test_ultimate_pips()
 	if _failures == 0:
 		print("test_combat_state: all passed")
 	quit(1 if _failures > 0 else 0)
@@ -424,3 +430,99 @@ func _test_jump() -> void:
 	var events := s.cast(0, Vector2i(0, 5))
 	_check(s.player.pos == Vector2i(0, 5) and events[1]["type"] == "move", "jumped to (0,5)")
 	_check(s.ground_at(Vector2i(2, 6)) == &"fire" and s.ground_at(Vector2i(0, 5)) == &"", "fire left behind, not under you")
+
+
+func _enemy(kind: EnemyData.Kind, fields: Dictionary = {}) -> EnemyData:
+	var data := EnemyData.new()
+	data.kind = kind
+	data.max_hp = 20
+	data.damage = 3
+	data.steps = 2
+	data.reach = 99
+	for key: String in fields:
+		data.set(key, fields[key])
+	return data
+
+
+func _kind_battle(kind: EnemyData.Kind, player_at: Vector2i, enemy_at: Vector2i, fields: Dictionary = {}) -> CombatState:
+	var no_rocks: Array[Vector2i] = []
+	var spells: Array[SpellData] = [_strike(), _burst(), _pusher()]
+	return CombatState.new_battle(GridState.new(5, 7, no_rocks), player_at, enemy_at, spells, _enemy(kind, fields))
+
+
+func _test_archer() -> void:
+	var s := _kind_battle(EnemyData.Kind.ARCHER, Vector2i(2, 6), Vector2i(2, 0))
+	_check(s.telegraph.has(Vector2i(2, 6)) and s.telegraph.has(Vector2i(2, 1)) and s.telegraph.size() == 6, "lined up: shoots the whole column: %s" % [s.telegraph])
+	s.move_player(Vector2i(0, 5))
+	var events := s.end_player_turn()
+	_check(_damage_by(events, "player") == 0, "stepping out of the line dodges")
+	_check(s.enemy.pos.x == 0 or s.enemy.pos.y == 5, "archer lines up again: %s" % [s.enemy.pos])
+	_check(s.telegraph.has(Vector2i(0, 5)), "and aims at the player")
+	# A rock in the line stops the arrow.
+	var rocks: Array[Vector2i] = [Vector2i(2, 3)]
+	var r := CombatState.new_battle(GridState.new(5, 7, rocks), Vector2i(2, 6), Vector2i(2, 0), [_strike()] as Array[SpellData], _enemy(EnemyData.Kind.ARCHER))
+	_check(r.telegraph == ([Vector2i(2, 1), Vector2i(2, 2)] as Array[Vector2i]), "rock stops the shot: %s" % [r.telegraph])
+
+
+func _test_charger_hits_and_slams() -> void:
+	var s := _kind_battle(EnemyData.Kind.CHARGER, Vector2i(2, 4), Vector2i(2, 0), {"damage": 4, "steps": 1})
+	_check(s.telegraph.size() == CombatState.CHARGE_LENGTH and s.telegraph[0] == Vector2i(2, 1), "charge line of 5 toward the player: %s" % [s.telegraph])
+	var events := s.end_player_turn()
+	_check(_damage_by(events, "player") == 4, "standing in the charge gets hit")
+	_check(s.enemy.pos.y >= 2 and s.enemy.pos.y <= 3, "charger stopped right before the player: %s" % [s.enemy.pos])
+	# Dodge: it runs to the wall and hurts itself.
+	var d := _kind_battle(EnemyData.Kind.CHARGER, Vector2i(2, 4), Vector2i(2, 2), {"damage": 4, "steps": 1})
+	_check(d.telegraph == ([Vector2i(2, 3), Vector2i(2, 4), Vector2i(2, 5), Vector2i(2, 6)] as Array[Vector2i]), "line stops at the wall: %s" % [d.telegraph])
+	d.move_player(Vector2i(3, 4))
+	events = d.end_player_turn()
+	_check(_damage_by(events, "player") == 0, "dodged the charge")
+	_check(_damage_by(events, "enemy") == CombatState.SLAM_DAMAGE, "slammed into the wall")
+
+
+func _test_charger_pushed_keeps_facing() -> void:
+	var s := _kind_battle(EnemyData.Kind.CHARGER, Vector2i(2, 4), Vector2i(2, 3))
+	var events := s.cast(PUSH, Vector2i(2, 3))
+	_check(s.enemy.pos == Vector2i(2, 1), "pushed 2 up")
+	_check(s.telegraph[0] == Vector2i(2, 2) and s.aim_dir == Vector2i.DOWN, "its charge moved with it: %s" % [s.telegraph])
+	_check(events.any(func(e): return e["type"] == "announce"), "the view is told")
+
+
+func _test_bomber_two_turn_delay() -> void:
+	var s := _kind_battle(EnemyData.Kind.BOMBER, Vector2i(2, 4), Vector2i(2, 0), {"steps": 1, "reach": 5})
+	_check(s.telegraph.is_empty() and s.telegraph_later.has(Vector2i(2, 4)), "first bomb in the air, nothing lands this turn")
+	var events := s.end_player_turn()
+	_check(_damage_by(events, "player") == 0, "nothing landed on turn 1")
+	_check(s.telegraph.has(Vector2i(2, 4)) and s.telegraph_later.has(Vector2i(2, 4)), "bomb 1 lands next turn, bomb 2 in the air")
+	events = s.end_player_turn()
+	_check(_damage_by(events, "player") == 3, "bomb 1 landed")
+
+
+func _test_enemy_files() -> void:
+	var dir := DirAccess.open("res://data/enemies")
+	var kinds := {}
+	for file in dir.get_files():
+		if file.ends_with(".tres"):
+			var data: EnemyData = load("res://data/enemies/" + file)
+			kinds[data.kind] = true
+			_check(data.display_name != "" and data.description != "", "%s has a name and a line" % file)
+	_check(kinds.size() == EnemyData.Kind.size(), "one file per enemy kind")
+
+
+func _test_ultimate_pips() -> void:
+	var fire := _spell(&"fire", {"element": SpellData.FIRE, "mana_cost": 1, "damage": 1, "max_range": 6})
+	var water := _spell(&"water", {"element": SpellData.WATER, "mana_cost": 1, "damage": 1, "max_range": 6})
+	var ult: SpellData = load("res://data/ultimates/geyser.tres")
+	var no_rocks: Array[Vector2i] = []
+	var s := CombatState.new_battle(GridState.new(5, 7, no_rocks), Vector2i(2, 6), Vector2i(2, 2), [fire, water] as Array[SpellData], null, ult)
+	_check(s.pips().size() == 2 and not s.ultimate_ready(), "two empty pips")
+	_check(s.cast_blocker(CombatState.ULTIMATE) != "", "ultimate locked")
+	s.cast(0, Vector2i(2, 2))
+	s.cast(0, Vector2i(2, 2))
+	_check(s.pips()[0]["filled"] and not s.pips()[1]["filled"], "two fire spells fill only the fire pip")
+	s.cast(1, Vector2i(2, 2))
+	_check(s.ultimate_ready() and s.cast_blocker(CombatState.ULTIMATE) == "", "fire + water: unlocked")
+	var hp := s.enemy.hp
+	var events := s.cast(CombatState.ULTIMATE, Vector2i(2, 3))
+	_check(not events.is_empty() and s.enemy.hp == hp - ult.damage, "geyser hits")
+	_check(s.ground_at(Vector2i(2, 2)) == CombatState.STEAM, "and leaves steam")
+	_check(not s.ultimate_ready() and s.charge.is_empty(), "pips empty after the ultimate")

@@ -4,7 +4,9 @@ extends Node2D
 ## Display only: it walks to the positions it is given, the combat state
 ## decides where it is.
 
-enum Shape { CIRCLE, DIAMOND }
+enum Shape { CIRCLE, DIAMOND, TRIANGLE, SQUARE, OCTAGON }
+
+const SHAPE_NAMES := {&"circle": Shape.CIRCLE, &"diamond": Shape.DIAMOND, &"triangle": Shape.TRIANGLE, &"square": Shape.SQUARE, &"octagon": Shape.OCTAGON}
 
 const STEP_TIME := 0.12
 const HP_BACK := Color(0, 0, 0, 0.55)
@@ -58,9 +60,8 @@ func _draw() -> void:
 		Shape.CIRCLE:
 			draw_circle(Vector2.ZERO, radius, body)
 			draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, outline, line, true)
-		Shape.DIAMOND:
-			var r := radius * 1.1
-			var points := PackedVector2Array([Vector2(0, -r), Vector2(r, 0), Vector2(0, r), Vector2(-r, 0)])
+		_:
+			var points := _polygon()
 			draw_colored_polygon(points, body)
 			points.append(points[0])
 			draw_polyline(points, outline, line, true)
@@ -78,6 +79,26 @@ func _draw() -> void:
 			var to := bar.size.x * clampf(float(hp) / max_hp, 0.0, 1.0)
 			draw_rect(Rect2(bar.position + Vector2(from, 0), Vector2(to - from, bar.size.y)), HP_LOSS)
 			_label("KO" if after == 0 else "-%d" % preview_damage, HP_LOSS)
+
+
+## Corners of the non-round shapes, sized to look as big as the circle.
+func _polygon() -> PackedVector2Array:
+	var points := PackedVector2Array()
+	match shape:
+		Shape.DIAMOND:
+			var r := radius * 1.1
+			points = PackedVector2Array([Vector2(0, -r), Vector2(r, 0), Vector2(0, r), Vector2(-r, 0)])
+		Shape.TRIANGLE:
+			var r := radius * 1.2
+			for i in 3:
+				points.append(Vector2.from_angle(-PI / 2.0 + i * TAU / 3.0) * r + Vector2(0, r * 0.15))
+		Shape.SQUARE:
+			var r := radius * 0.85
+			points = PackedVector2Array([Vector2(-r, -r), Vector2(r, -r), Vector2(r, r), Vector2(-r, r)])
+		Shape.OCTAGON:
+			for i in 8:
+				points.append(Vector2.from_angle(PI / 8.0 + i * TAU / 8.0) * radius)
+	return points
 
 
 func _label(text: String, text_color: Color) -> void:

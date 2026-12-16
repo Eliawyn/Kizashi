@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="EnemyData" format=3]
+
+[ext_resource type="Script" path="res://src/combat/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"archer"
+display_name = "Archer"
+description = "Lines up and shoots the whole row or column. Rocks block."
+kind = 1
+max_hp = 9
+damage = 3
+steps = 2
+reach = 99
+color = Color(0.773, 0.424, 0.941, 1)
+shape = &"triangle"

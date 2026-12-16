@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SpellData" format=3]
+
+[ext_resource type="Script" path="res://src/spells/spell_data.gd" id="1_spell"]
+
+[resource]
+script = ExtResource("1_spell")
+id = &"geyser"
+display_name = "Geyser"
+description = "Ultimate. 4 damage in a 3×3 square and fills it with steam."
+role = 1
+mana_cost = 0
+cooldown = 0
+charge = Array[StringName]([&"fire", &"water"])
+min_range = 1
+max_range = 4
+area = Array[Vector2i]([Vector2i(0, 0), Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)])
+damage = 4
+leaves_ground = &"steam"
+ground_turns = 2

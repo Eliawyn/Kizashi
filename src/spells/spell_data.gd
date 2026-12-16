@@ -32,6 +32,10 @@ const WATER := &"water"
 ## Empty = no condition.
 @export var requires_target_status: StringName = &""
 
+## Ultimate only: elements to cast during the fight to unlock it, one pip
+## each, in any order (e.g. [&"fire", &"water"]).
+@export var charge: Array[StringName] = []
+
 @export_group("Targeting")
 ## Grid distance (in steps, no diagonals) from the caster to the target.
 ## Steam between the caster and the target blocks the line of sight.

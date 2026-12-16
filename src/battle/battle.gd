@@ -6,7 +6,11 @@ extends Control
 ## Moving: press on your character, drag to a blue tile, release.
 ## Casting: press on a spell slot, drag onto a highlighted tile, release.
 ## Releasing anywhere else cancels.
-## Before each fight a spell picker chooses the three equipped spells.
+##
+## A run: the spell picker chooses the starting build, then one fight per
+## enemy in `enemies`, in order. Each won fight opens the reward screen
+## (take a spell in place of one, or skip). Health is full at the start
+## of every fight. Losing offers to retry the fight or start a new run.
 
 enum Mode { IDLE, DRAG_MOVE, DRAG_SPELL, BUSY }
 
@@ -21,8 +25,12 @@ const EVENT_PAUSE := 0.15
 @export var enemy_start := Vector2i(2, 0)
 ## The three equipped spells, in slot order (the picker's starting choice).
 @export var spells: Array[SpellData] = []
-## Every spell the picker offers.
+## Every spell the picker and the rewards offer.
 @export var spell_pool: Array[SpellData] = []
+## The ultimate in its own slot, unlocked by its element pips.
+@export var ultimate_spell: SpellData
+## The fights of a run, in order.
+@export var enemies: Array[EnemyData] = []
 ## Share of the safe height used by the turn display at the top.
 @export_range(0.0, 0.2) var top_bar_ratio := 0.06
 ## Share of the safe height reserved under the grid for stats and spells.
@@ -37,6 +45,12 @@ var ghost: Pawn
 var push_ghost: Pawn
 var _spell_index := -1
 var _move_preview_cell := Board.NO_CELL
+## Index of the current fight in `enemies`.
+var fight := 0
+## Set once the end of the fight has been handled (reward opened).
+var _fight_done := false
+var _banner: Label
+var _banner_tween: Tween
 
 @onready var board: Board = %Board
 @onready var top_bar: Control = %TopBar
@@ -51,6 +65,7 @@ var _move_preview_cell := Board.NO_CELL
 @onready var restart_button: Button = %RestartButton
 @onready var change_spells_button: Button = %ChangeSpellsButton
 @onready var loadout: Loadout = %Loadout
+@onready var reward: Reward = %Reward
 
 
 func _ready() -> void:
@@ -66,11 +81,14 @@ func _ready() -> void:
 	restart_button.pressed.connect(new_battle)
 	change_spells_button.pressed.connect(_open_loadout)
 	loadout.confirmed.connect(_on_loadout_confirmed)
+	reward.finished.connect(_on_reward_finished)
+	_make_banner()
 	new_battle()
 	_layout()
 	_open_loadout()
 
 
+## New run: pick the starting spells.
 func _open_loadout() -> void:
 	game_over.hide()
 	loadout.open(spell_pool, spells)
@@ -79,12 +97,28 @@ func _open_loadout() -> void:
 func _on_loadout_confirmed(picked: Array[SpellData]) -> void:
 	spells = picked
 	loadout.hide()
+	fight = 0
 	new_battle()
 
 
+func _on_reward_finished(picked: Array[SpellData]) -> void:
+	spells = picked
+	reward.hide()
+	fight += 1
+	new_battle()
+
+
+func _enemy_data() -> EnemyData:
+	if enemies.is_empty():
+		return null
+	return enemies[fight % enemies.size()]
+
+
 func new_battle() -> void:
-	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start, spells)
+	var enemy_data := _enemy_data()
+	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start, spells, enemy_data, ultimate_spell)
 	mode = Mode.IDLE
+	_fight_done = false
 	for pawn in [player, enemy, ghost, push_ghost]:
 		if pawn != null:
 			pawn.free()
@@ -93,20 +127,60 @@ func new_battle() -> void:
 	ghost = null
 	push_ghost = null
 	board.setup(state.grid)
-	enemy = _make_pawn(ENEMY_COLOR, Pawn.Shape.DIAMOND)
+	var enemy_color := enemy_data.color if enemy_data != null else ENEMY_COLOR
+	var enemy_shape: Pawn.Shape = Pawn.SHAPE_NAMES.get(enemy_data.shape, Pawn.Shape.DIAMOND) if enemy_data != null else Pawn.Shape.DIAMOND
+	enemy = _make_pawn(enemy_color, enemy_shape)
 	player = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
 	ghost = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
 	ghost.ghost = true
-	push_ghost = _make_pawn(ENEMY_COLOR, Pawn.Shape.DIAMOND)
+	push_ghost = _make_pawn(enemy_color, enemy_shape)
 	push_ghost.ghost = true
 	push_ghost.hide()
 	push_ghost.preview_damage = -1
 	ghost.hide()
 	for slot in slots:
-		var has_spell := slot.index >= 0 and slot.index < state.spells.size()
-		slot.spell = state.spells[slot.index] if has_spell else null
+		slot.spell = state.spell_at(slot.index)
 	_snap_pawns()
 	_refresh()
+	if enemy_data != null and not loadout.visible and board.size.x > 0.0:
+		_show_banner("%s\n%s" % [enemy_data.display_name, enemy_data.description])
+
+
+# --- Fight intro ----------------------------------------------------------
+
+## A card over the grid naming the enemy and how it attacks; it fades on
+## its own and never blocks input.
+func _make_banner() -> void:
+	_banner = SpellCards.label("", 44, SpellCards.TEXT)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.06, 0.07, 0.1, 0.92)
+	box.set_corner_radius_all(24)
+	box.set_content_margin_all(36)
+	_banner.add_theme_stylebox_override("normal", box)
+	_banner.hide()
+	add_child(_banner)
+	move_child(_banner, spell_cursor.get_index())
+
+
+func _show_banner(text: String) -> void:
+	if _banner_tween != null:
+		_banner_tween.kill()
+	var banner_size := Vector2(board.size.x * 0.86, board.size.y * 0.24)
+	_banner.text = text
+	_banner.size = banner_size
+	# Measured again now that it has its width (else it keeps the height
+	# of a one-word-per-line wrap).
+	_banner.update_minimum_size()
+	_banner.size = banner_size
+	_banner.position = board.position + (board.size - banner_size) / 2.0
+	_banner.modulate = Color.WHITE
+	_banner.show()
+	_banner_tween = _banner.create_tween()
+	_banner_tween.tween_interval(2.2)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+	_banner_tween.tween_callback(_banner.hide)
 
 
 func _make_pawn(color: Color, shape: Pawn.Shape) -> Pawn:
@@ -172,6 +246,7 @@ func _snap_pawns() -> void:
 ## Syncs everything on screen with the state (outside of animations).
 func _refresh() -> void:
 	board.show_danger(state.telegraph)
+	board.show_danger_later(state.telegraph_later)
 	board.show_ground(state.ground)
 	player.max_hp = state.player.max_hp
 	player.hp = state.player.hp
@@ -183,30 +258,55 @@ func _refresh() -> void:
 
 
 func _refresh_hud() -> void:
-	var whose := "Your turn"
+	var whose := "Turn %d" % state.turn
 	if state.is_over():
 		whose = "Fight over"
 	elif state.phase == CombatState.Phase.ENEMY:
 		whose = "Enemy turn"
-	turn_label.text = "Turn %d   ·   %s" % [state.turn, whose]
-	stats_label.text = "HP %d/%d  ·  MP %d/%d  ·  Mana %d/%d\nCast: fire %d  ·  water %d\n%s" % [
+	turn_label.text = "%s   ·   %s" % [_fight_name(), whose]
+	stats_label.text = "HP %d/%d  ·  MP %d/%d  ·  Mana %d/%d\n%s" % [
 		state.player.hp, state.player.max_hp, state.player.mp, state.player.max_mp,
 		state.player.mana, state.player.max_mana,
-		state.elements_cast.get(SpellData.FIRE, 0), state.elements_cast.get(SpellData.WATER, 0),
 		_passive_text()]
 	end_turn_button.disabled = mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER
 	for slot in slots:
 		if slot.spell != null:
 			slot.blocker = state.cast_blocker(slot.index)
+		if slot.index == CombatState.ULTIMATE:
+			slot.pips = state.pips()
 	match state.phase:
 		CombatState.Phase.WON:
-			result_label.text = "Victory\nEnemy defeated on turn %d" % state.turn
-			game_over.show()
+			if mode != Mode.BUSY and not _fight_done:
+				_fight_done = true
+				_on_fight_won()
 		CombatState.Phase.LOST:
-			result_label.text = "Defeat"
+			result_label.text = "Defeat\n%s" % _fight_name()
+			restart_button.text = "Retry fight"
+			restart_button.show()
+			change_spells_button.text = "New run"
 			game_over.show()
 		_:
 			game_over.hide()
+
+
+## "Fight 2/4 · Archer".
+func _fight_name() -> String:
+	var data := _enemy_data()
+	if data == null:
+		return "Fight"
+	return "Fight %d/%d · %s" % [fight + 1, enemies.size(), data.display_name]
+
+
+## A short beat on the won grid, then the reward, or the end of the run.
+func _on_fight_won() -> void:
+	await _wait(0.6)
+	if fight + 1 >= enemies.size():
+		result_label.text = "Run cleared!\n%d fights won" % enemies.size()
+		restart_button.hide()
+		change_spells_button.text = "New run"
+		game_over.show()
+		return
+	reward.open(spell_pool, spells, "Fight %d won" % (fight + 1))
 
 
 ## What the passives do right now, in numbers: how hard the enemy's
@@ -305,7 +405,7 @@ func _on_slot_drag_ended(_slot: SpellSlot, global_pos: Vector2) -> void:
 ## Updates the card under the finger and the preview on the grid for the
 ## spell being aimed at the tile under `global_pos`.
 func _aim(global_pos: Vector2) -> void:
-	var spell := state.spells[_spell_index]
+	var spell := state.spell_at(_spell_index)
 	var cell := board.cell_at_global(global_pos)
 	var events := state.preview_cast(_spell_index, cell)
 	player.preview_damage = 0
@@ -357,7 +457,7 @@ func _aim(global_pos: Vector2) -> void:
 func _why_not(cell: Vector2i) -> String:
 	if cell == Board.NO_CELL:
 		return "Drop on the grid"
-	var spell := state.spells[_spell_index]
+	var spell := state.spell_at(_spell_index)
 	if not state.cells_in_range(_spell_index).has(cell):
 		var distance := CombatState._distance(state.player.pos, cell)
 		if distance >= spell.min_range and distance <= spell.max_range and not state.grid.is_obstacle(cell):
@@ -438,6 +538,7 @@ func _play(event: Dictionary) -> void:
 			await enemy.walk(_points(event["path"]))
 		"announce":
 			board.show_danger(event["cells"])
+			board.show_danger_later(event.get("later", []))
 	await _wait(EVENT_PAUSE)
 
 

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="EnemyData" format=3]
+
+[ext_resource type="Script" path="res://src/combat/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"bomber"
+display_name = "Bomber"
+description = "Throws a 3×3 bomb that lands in 2 turns."
+kind = 3
+max_hp = 10
+damage = 3
+steps = 1
+reach = 6
+color = Color(0.69, 0.376, 0.478, 1)
+shape = &"octagon"

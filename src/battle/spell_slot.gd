@@ -30,9 +30,10 @@ static func accent(p_spell: SpellData) -> Color:
 	return ROLE_COLORS.get(p_spell.role, TEXT)
 
 
-## Index in the combat state's equipped spells (-1 for the ultimate slot).
+## Index in the combat state's equipped spells (CombatState.ULTIMATE for
+## the ultimate slot, -1 for none).
 @export var index := -1
-## Shown when the slot has no spell (the ultimate, for now).
+## Shown when the slot has no spell.
 @export var empty_label := ""
 
 var spell: SpellData:
@@ -43,6 +44,12 @@ var spell: SpellData:
 var blocker := "":
 	set(value):
 		blocker = value
+		queue_redraw()
+## Ultimate only: its element pips, [{element, filled}], drawn as dots
+## that fill as matching spells are cast.
+var pips: Array[Dictionary] = []:
+	set(value):
+		pips = value
 		queue_redraw()
 var held := false:
 	set(value):
@@ -90,8 +97,29 @@ func _draw() -> void:
 	draw_style_box(box, rect)
 	var color := TEXT if is_ready else TEXT_DIM
 	_text(font, spell.display_name, rect.position.y + rect.size.y * 0.38, line * 1.1, color, rect)
+	if not pips.is_empty():
+		_text(font, "Ready" if is_ready else "Ultimate", rect.position.y + rect.size.y * 0.62, line * 0.85, Color("#7ed37b") if is_ready else TEXT_DIM, rect)
+		_draw_pips(rect)
+		return
 	_text(font, "%d mana · %s" % [spell.mana_cost, spell.range_text()], rect.position.y + rect.size.y * 0.62, line * 0.85, color, rect)
 	_text(font, "Ready" if is_ready else blocker, rect.position.y + rect.size.y * 0.85, line * 0.8, Color("#7ed37b") if is_ready else Color("#e0a35a"), rect)
+
+
+## One dot per pip along the bottom: full in the element's colour once
+## cast, a ring while still needed.
+func _draw_pips(rect: Rect2) -> void:
+	var r := minf(rect.size.x * 0.09, rect.size.y * 0.075)
+	var gap := r * 3.0
+	var y := rect.position.y + rect.size.y * 0.84
+	var x := rect.get_center().x - gap * (pips.size() - 1) / 2.0
+	for pip in pips:
+		var color: Color = ELEMENT_COLORS.get(pip["element"], TEXT)
+		if pip["filled"]:
+			draw_circle(Vector2(x, y), r, color)
+		else:
+			draw_circle(Vector2(x, y), r, BACKGROUND.darkened(0.4))
+			draw_arc(Vector2(x, y), r, 0.0, TAU, 24, color, maxf(2.0, r * 0.3), true)
+		x += gap
 
 
 ## Centred text, shrunk to fit the slot's width.

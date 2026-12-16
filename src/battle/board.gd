@@ -104,6 +104,10 @@ func show_danger(cells: Array) -> void:
 	_set_flag("danger", cells)
 
 
+func show_danger_later(cells: Array) -> void:
+	_set_flag("danger_later", cells)
+
+
 ## Syncs every tile's ground with `ground` (cell -> {kind, turns}).
 func show_ground(ground: Dictionary) -> void:
 	for cell: Vector2i in _tiles:

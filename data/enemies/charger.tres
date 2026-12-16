@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="EnemyData" format=3]
+
+[ext_resource type="Script" path="res://src/combat/enemy_data.gd" id="1_enemy"]
+
+[resource]
+script = ExtResource("1_enemy")
+id = &"charger"
+display_name = "Charger"
+description = "Charges in a line. Dodge and it slams the wall."
+kind = 2
+max_hp = 14
+damage = 4
+steps = 1
+reach = 99
+color = Color(0.878, 0.353, 0.604, 1)
+shape = &"square"

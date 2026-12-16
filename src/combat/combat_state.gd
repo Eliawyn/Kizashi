@@ -2,20 +2,22 @@ class_name CombatState
 extends RefCounted
 ## The whole fight as plain data plus its rules. The view only reads it and
 ## plays back the events it returns; nothing here knows about nodes.
-## Nothing is random: spells always hit in range, and the enemy cycles
-## through its attack patterns in order.
+## Nothing is random: spells always hit in range, and every enemy kind
+## follows fixed rules (see EnemyData for what each kind does).
 ##
 ## Turn order:
 ##   player turn  -> move with movement points, cast spells with mana,
 ##                   then End Turn
 ##   enemy turn   -> 1. burn and the tile it stands on hurt the enemy
 ##                   2. the attack announced last turn lands (on anyone
-##                      standing there, the enemy included)
-##                   3. the enemy walks toward the player (around fire and
-##                      steam when it can)
-##                   4. it announces its next attack around the player, or
-##                      around where it last saw them if they hide in steam;
-##                      only cells within its reach (3 tiles) are hit
+##                      standing there, the enemy included; a charger
+##                      rushes along its line instead)
+##                   3. the enemy moves (toward the player, or to line up,
+##                      or to keep its distance, depending on its kind)
+##                   4. it announces its next attack aimed at the player,
+##                      or at where it last saw them if they hide in steam
+##                      (a bomber's bomb lands one turn later still:
+##                      `telegraph_later`)
 ##                   5. tiles burn down: each loses a turn
 ##   next turn    -> movement points and mana refill, cooldowns tick down,
 ##                   then burn and the tile you stand on hurt you
@@ -27,6 +29,11 @@ extends RefCounted
 ##   steam  fire + water, in either order: 2 damage when it bursts, then
 ##          1 damage when walked through or stood on at turn start; blocks the line of sight of spells, and the
 ##          enemy cannot see a player standing in it
+##
+## Ultimate: its own slot (index ULTIMATE), no mana, no cooldown. It
+## unlocks once the elements it asks for (its `charge`, e.g. one fire and
+## one water) have been cast, in any order. Casting it empties the charge;
+## each fight starts empty.
 ##
 ## Passives: each equipped spell's passive applies while it is in a slot.
 ## Armor lowers the damage the player takes (some only next to the enemy),
@@ -41,13 +48,14 @@ extends RefCounted
 ##                                           who = "player" or "enemy";
 ##                                           source = "spell", "attack",
 ##                                           "fire", "steam", "burn",
-##                                           "collision"
+##                                           "collision", "slam"
 ##   {type = "status", who, status, turns}   turns = 0 when it wears off
 ##   {type = "ground", cell, kind, turns}    kind = &"" when it clears
 ##   {type = "steam", cells}                 fire and water just met here
 ##   {type = "push", who, path, collided}    a unit slides along path
 ##   {type = "enemy_move", path}
-##   {type = "announce", cells}
+##   {type = "announce", cells, later}    later = bomb cells landing in 2
+##                                           enemy turns
 ##   {type = "end", phase}                   fight won or lost
 ##
 ## Spells never hurt the caster unless their data says so (hits_caster),
@@ -57,6 +65,12 @@ enum Phase { PLAYER, ENEMY, WON, LOST }
 enum Pattern { PLUS, SQUARE, ROW, COLUMN }
 
 const PATTERN_CYCLE: Array[Pattern] = [Pattern.PLUS, Pattern.SQUARE, Pattern.ROW, Pattern.COLUMN]
+## Slot index of the ultimate spell (the equipped spells are 0, 1, 2).
+const ULTIMATE := 100
+## Longest charge of a charger.
+const CHARGE_LENGTH := 5
+## Damage a charger takes when it slams into a rock or wall.
+const SLAM_DAMAGE := 2
 
 const FIRE := &"fire"
 const WATER := &"water"
@@ -83,26 +97,43 @@ var spells: Array[SpellData] = []
 var cooldowns: Array[int] = []
 var turn := 1
 var phase := Phase.PLAYER
+var enemy_kind := EnemyData.Kind.BRUTE
 var enemy_damage := 3
 var enemy_steps := 2
 ## The enemy's attacks only reach this far from it: keeping your distance
 ## is what ranged spells buy.
 var enemy_reach := 3
+## Cells hit at the end of the next player turn.
 var telegraph: Array[Vector2i] = []
+## Cells hit one enemy turn after that (a bomber's bomb in flight).
+var telegraph_later: Array[Vector2i] = []
+## Direction of an archer's shot or a charger's charge.
+var aim_dir := Vector2i.ZERO
 var pattern_index := 0
 ## Cell -> {kind: StringName, turns: int}.
 var ground: Dictionary = {}
 ## Element -> number of spells of that element cast this fight.
 var elements_cast: Dictionary = {}
+## The ultimate spell (null = none) and the elements cast toward it since
+## it was last cast: element -> count.
+var ultimate: SpellData
+var charge: Dictionary = {}
 ## Where the enemy last saw the player (they hide in steam).
 var last_seen := Vector2i.ZERO
 
 
-static func new_battle(p_grid: GridState, player_start: Vector2i, enemy_start: Vector2i, p_spells: Array[SpellData] = []) -> CombatState:
+static func new_battle(p_grid: GridState, player_start: Vector2i, enemy_start: Vector2i, p_spells: Array[SpellData] = [], p_enemy: EnemyData = null, p_ultimate: SpellData = null) -> CombatState:
 	var state := CombatState.new()
 	state.grid = p_grid
 	state.player = Unit.new(player_start, 10, 3, 4)
 	state.enemy = Unit.new(enemy_start, 12, 0, 0)
+	if p_enemy != null:
+		state.enemy = Unit.new(enemy_start, p_enemy.max_hp, 0, 0)
+		state.enemy_kind = p_enemy.kind
+		state.enemy_damage = p_enemy.damage
+		state.enemy_steps = p_enemy.steps
+		state.enemy_reach = p_enemy.reach
+	state.ultimate = p_ultimate
 	state.spells = p_spells.duplicate()
 	for i in state.spells.size():
 		state.cooldowns.append(0)
@@ -313,27 +344,62 @@ func _path_around_hazards(from: Vector2i, to: Vector2i, blocked: Dictionary) -> 
 
 # --- Spells ---------------------------------------------------------------
 
+## The spell in slot `index` (ULTIMATE for the ultimate), or null.
+func spell_at(index: int) -> SpellData:
+	if index == ULTIMATE:
+		return ultimate
+	if index < 0 or index >= spells.size():
+		return null
+	return spells[index]
+
+
 ## Why spell `index` cannot be cast now, or "" when it can.
 func cast_blocker(index: int) -> String:
-	if index < 0 or index >= spells.size():
+	var spell := spell_at(index)
+	if spell == null:
 		return "Empty"
-	var spell := spells[index]
 	if phase != Phase.PLAYER:
 		return "Wait"
+	if index == ULTIMATE and not ultimate_ready():
+		return "Charging"
 	if turn < spell.available_from_turn:
 		return "Turn %d" % spell.available_from_turn
-	if cooldowns[index] > 0:
+	if index < cooldowns.size() and cooldowns[index] > 0:
 		return "Ready in %d" % cooldowns[index]
 	if player.mana < spell.mana_cost:
 		return "No mana"
 	return ""
 
 
+# --- Ultimate -------------------------------------------------------------
+
+## The ultimate's pips in order: [{element, filled}]. Two fire pips fill
+## with the first and second fire spell cast, whatever came in between.
+func pips() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if ultimate == null:
+		return result
+	var seen := {}
+	for element in ultimate.charge:
+		seen[element] = seen.get(element, 0) + 1
+		result.append({"element": element, "filled": charge.get(element, 0) >= seen[element]})
+	return result
+
+
+func ultimate_ready() -> bool:
+	if ultimate == null:
+		return false
+	for pip in pips():
+		if not pip["filled"]:
+			return false
+	return true
+
+
 ## Cells spell `index` can target from where the player stands: within
 ## range, not a rock, and not behind steam.
 func cells_in_range(index: int) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	var spell := spells[index]
+	var spell := spell_at(index)
 	for y in grid.rows:
 		for x in grid.columns:
 			var cell := Vector2i(x, y)
@@ -362,7 +428,7 @@ func has_line_of_sight(from: Vector2i, to: Vector2i) -> bool:
 func can_target(index: int, target: Vector2i) -> bool:
 	if cast_blocker(index) != "" or not cells_in_range(index).has(target):
 		return false
-	var spell := spells[index]
+	var spell := spell_at(index)
 	var unit := _unit_at(target)
 	if spell.needs_unit_target and unit == null:
 		return false
@@ -376,7 +442,7 @@ func can_target(index: int, target: Vector2i) -> bool:
 ## Cells the spell would hit if aimed at `target`.
 func area_cells(index: int, target: Vector2i) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
-	for offset in spells[index].area:
+	for offset in spell_at(index).area:
 		var cell := target + offset
 		if grid.is_inside(cell) and not grid.is_obstacle(cell):
 			cells.append(cell)
@@ -389,12 +455,16 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	if not can_target(index, target):
 		return events
-	var spell := spells[index]
+	var spell := spell_at(index)
 	player.mana -= spell.mana_cost
 	# Cooldown 2 cast on turn 1: ready again on turn 3.
-	cooldowns[index] = spell.cooldown
-	if spell.element != &"":
+	if index < cooldowns.size():
+		cooldowns[index] = spell.cooldown
+	if index == ULTIMATE:
+		charge.clear()
+	elif spell.element != &"":
 		elements_cast[spell.element] = elements_cast.get(spell.element, 0) + 1
+		charge[spell.element] = charge.get(spell.element, 0) + 1
 	var cells := area_cells(index, target)
 	events.append({"type": "cast", "spell": index, "cells": cells})
 	match spell.effect:
@@ -409,6 +479,8 @@ func cast(index: int, target: Vector2i) -> Array[Dictionary]:
 			var unit := _unit_at(target)
 			if unit != null:
 				_push(unit, target - player.pos, spell.push_distance, spell.collision_damage, events)
+				if unit == enemy:
+					_reaim_from(enemy.pos, events)
 		SpellData.Effect.JUMP:
 			var origin := player.pos
 			player.pos = target
@@ -495,9 +567,12 @@ func end_player_turn() -> Array[Dictionary]:
 
 	if not telegraph.is_empty():
 		events.append({"type": "attack", "cells": telegraph.duplicate()})
-		for unit in [player, enemy]:
-			if telegraph.has(unit.pos):
-				_damage(unit, enemy_damage, "attack", events)
+		if enemy_kind == EnemyData.Kind.CHARGER:
+			_charge(events)
+		else:
+			for unit in [player, enemy]:
+				if telegraph.has(unit.pos):
+					_damage(unit, enemy_damage, "attack", events)
 		telegraph.clear()
 		if _check_end(events):
 			return events
@@ -513,7 +588,7 @@ func end_player_turn() -> Array[Dictionary]:
 			return events
 
 	announce_attack()
-	events.append({"type": "announce", "cells": telegraph.duplicate()})
+	events.append({"type": "announce", "cells": telegraph.duplicate(), "later": telegraph_later.duplicate()})
 	_burn_down_ground(events)
 	turn += 1
 	player.mp = player.max_mp
@@ -562,15 +637,93 @@ func enemy_target() -> Vector2i:
 	return player.pos if player_visible() else last_seen
 
 
-## Picks the next pattern in the cycle and centres it on the enemy's
-## target, keeping only the cells within the enemy's reach.
+## Announces the enemy's next attack, aimed at its target.
+## Brute: the next pattern in the cycle, centred on the target, keeping
+## only the cells within its reach. Archer and charger: a line from the
+## enemy toward the target. Bomber: the bomb thrown last turn becomes the
+## next hit, and a new 3×3 bomb is thrown at the target.
 func announce_attack() -> void:
-	var pattern: Pattern = PATTERN_CYCLE[pattern_index % PATTERN_CYCLE.size()]
-	pattern_index += 1
 	telegraph.clear()
-	for cell in pattern_cells(pattern, enemy_target()):
-		if grid.is_walkable(cell) and cell != enemy.pos and _distance(cell, enemy.pos) <= enemy_reach:
-			telegraph.append(cell)
+	match enemy_kind:
+		EnemyData.Kind.ARCHER, EnemyData.Kind.CHARGER:
+			aim_dir = _aim_dir(enemy.pos, enemy_target())
+			telegraph.assign(_line_cells(enemy.pos, aim_dir))
+		EnemyData.Kind.BOMBER:
+			telegraph.assign(telegraph_later)
+			telegraph_later.clear()
+			for cell in pattern_cells(Pattern.SQUARE, enemy_target()):
+				if grid.is_walkable(cell) and cell != enemy.pos and _distance(cell, enemy.pos) <= enemy_reach:
+					telegraph_later.append(cell)
+		_:
+			var pattern: Pattern = PATTERN_CYCLE[pattern_index % PATTERN_CYCLE.size()]
+			pattern_index += 1
+			for cell in pattern_cells(pattern, enemy_target()):
+				if grid.is_walkable(cell) and cell != enemy.pos and _distance(cell, enemy.pos) <= enemy_reach:
+					telegraph.append(cell)
+
+
+## Cells of an archer's shot or a charger's charge from `from` along
+## `dir`: up to the first rock or wall (charges stop after CHARGE_LENGTH).
+func _line_cells(from: Vector2i, dir: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if dir == Vector2i.ZERO:
+		return cells
+	var limit := CHARGE_LENGTH if enemy_kind == EnemyData.Kind.CHARGER else grid.columns + grid.rows
+	var cell := from + dir
+	while grid.is_walkable(cell) and cells.size() < limit:
+		cells.append(cell)
+		cell += dir
+	return cells
+
+
+## Straight toward `target` when lined up, else along the longer gap.
+## Falls back to another direction when that one faces a rock or wall.
+func _aim_dir(from: Vector2i, target: Vector2i) -> Vector2i:
+	var delta := target - from
+	var options: Array[Vector2i] = []
+	if absi(delta.y) >= absi(delta.x):
+		options.append(Vector2i(0, signi(delta.y)))
+		options.append(Vector2i(signi(delta.x), 0))
+	else:
+		options.append(Vector2i(signi(delta.x), 0))
+		options.append(Vector2i(0, signi(delta.y)))
+	options.append_array(GridState.DIRECTIONS)
+	for dir in options:
+		if dir != Vector2i.ZERO and grid.is_walkable(from + dir):
+			return dir
+	return Vector2i.ZERO
+
+
+## A pushed archer or charger keeps facing the same way: its line moves
+## with it.
+func _reaim_from(from: Vector2i, events: Array[Dictionary]) -> void:
+	if enemy_kind != EnemyData.Kind.ARCHER and enemy_kind != EnemyData.Kind.CHARGER:
+		return
+	if telegraph.is_empty() or not enemy.is_alive():
+		return
+	telegraph.assign(_line_cells(from, aim_dir))
+	events.append({"type": "announce", "cells": telegraph.duplicate(), "later": telegraph_later.duplicate()})
+
+
+## The charger rushes along its announced line, stopping before the first
+## unit in the way (which takes the hit). Running into a rock or wall
+## hurts the charger.
+func _charge(events: Array[Dictionary]) -> void:
+	var path: Array[Vector2i] = []
+	var hit := false
+	for cell in telegraph:
+		if cell == player.pos:
+			hit = true
+			break
+		path.append(cell)
+	if not path.is_empty():
+		enemy.pos = path.back()
+		events.append({"type": "enemy_move", "path": path})
+		_walk_hazards(enemy, path, events)
+	if hit:
+		_damage(player, enemy_damage, "attack", events)
+	elif not grid.is_walkable(enemy.pos + aim_dir):
+		_damage(enemy, SLAM_DAMAGE, "slam", events)
 
 
 func pattern_cells(pattern: Pattern, center: Vector2i) -> Array[Vector2i]:
@@ -593,9 +746,66 @@ func pattern_cells(pattern: Pattern, center: Vector2i) -> Array[Vector2i]:
 	return cells
 
 
-## Up to `enemy_steps` tiles toward its target, stopping next to it and
-## going around fire and steam when the detour costs at most 2 tiles.
+## Where the enemy walks this turn (up to `enemy_steps` tiles).
 func _enemy_path() -> Array[Vector2i]:
+	if enemy_kind == EnemyData.Kind.BRUTE:
+		return _brute_path()
+	var blocked := {player.pos: true}
+	var options := grid.reachable(enemy.pos, enemy_steps, blocked)
+	var cells: Array = options.keys()
+	cells.sort() # same choice every time on ties
+	var best := enemy.pos
+	var best_score := -INF
+	for cell: Vector2i in cells:
+		var score: float = _cell_score(cell) - float(options[cell]) * 0.5
+		if score > best_score:
+			best_score = score
+			best = cell
+	return grid.find_path(enemy.pos, best, blocked)
+
+
+## How much a ranged enemy likes standing on `cell`. Archers and chargers
+## want to be lined up with their target, with nothing in between;
+## archers and bombers keep about 4 tiles away. Nobody likes fire or steam.
+func _cell_score(cell: Vector2i) -> float:
+	var target := enemy_target()
+	var gap := _distance(cell, target)
+	var score := 0.0
+	if HAZARDS.has(ground_at(cell)):
+		score -= 20.0
+	match enemy_kind:
+		EnemyData.Kind.ARCHER, EnemyData.Kind.CHARGER:
+			var lined := _lined_up(cell, target)
+			var longest := CHARGE_LENGTH if enemy_kind == EnemyData.Kind.CHARGER else 99
+			if lined and gap >= 2 and gap <= longest:
+				score += 100.0
+			else:
+				score -= mini(absi(cell.x - target.x), absi(cell.y - target.y)) * 10.0
+			if enemy_kind == EnemyData.Kind.ARCHER:
+				score -= absi(gap - 4) * 3.0
+			else:
+				score -= gap
+		EnemyData.Kind.BOMBER:
+			score -= absi(gap - 4) * 3.0
+	return score
+
+
+## Same row or column with no rock in between.
+func _lined_up(from: Vector2i, to: Vector2i) -> bool:
+	if from == to or (from.x != to.x and from.y != to.y):
+		return false
+	var dir := Vector2i(signi(to.x - from.x), signi(to.y - from.y))
+	var cell := from + dir
+	while cell != to:
+		if not grid.is_walkable(cell):
+			return false
+		cell += dir
+	return true
+
+
+## Brute: up to `enemy_steps` tiles toward its target, stopping next to it
+## and going around fire and steam when the detour costs at most 2 tiles.
+func _brute_path() -> Array[Vector2i]:
 	var path: Array[Vector2i] = []
 	var target := enemy_target()
 	if _distance(enemy.pos, target) <= 1:
@@ -649,10 +859,15 @@ func snapshot() -> Dictionary:
 		"cooldowns": cooldowns.duplicate(),
 		"turn": turn,
 		"phase": phase,
+		"enemy_kind": enemy_kind,
 		"enemy_damage": enemy_damage,
 		"enemy_steps": enemy_steps,
 		"enemy_reach": enemy_reach,
 		"telegraph": telegraph.duplicate(),
+		"telegraph_later": telegraph_later.duplicate(),
+		"aim_dir": aim_dir,
+		"ultimate": ultimate,
+		"charge": charge.duplicate(),
 		"pattern_index": pattern_index,
 		"ground": ground_copy,
 		"elements_cast": elements_cast.duplicate(),
@@ -668,10 +883,15 @@ func restore(data: Dictionary) -> void:
 	cooldowns.assign(data["cooldowns"])
 	turn = data["turn"]
 	phase = data["phase"]
+	enemy_kind = data["enemy_kind"]
 	enemy_damage = data["enemy_damage"]
 	enemy_steps = data["enemy_steps"]
 	enemy_reach = data["enemy_reach"]
 	telegraph.assign(data["telegraph"])
+	telegraph_later.assign(data["telegraph_later"])
+	aim_dir = data["aim_dir"]
+	ultimate = data["ultimate"]
+	charge = data["charge"].duplicate()
 	pattern_index = data["pattern_index"]
 	ground.clear()
 	for cell: Vector2i in data["ground"]:
