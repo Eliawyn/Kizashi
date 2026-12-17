@@ -12,5 +12,5 @@ max_hp = 14
 damage = 4
 steps = 1
 reach = 99
-color = Color(0.878, 0.353, 0.604, 1)
+color = Color(0.776, 0.239, 0.169, 1)
 shape = &"square"

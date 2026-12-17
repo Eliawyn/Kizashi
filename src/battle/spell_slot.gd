@@ -1,8 +1,9 @@
 class_name SpellSlot
 extends Control
-## One spell slot in the bar under the grid. Shows the spell's name, mana
-## cost and whether it can be cast. Press and drag from it onto the grid to
-## cast: the slot reports the drag, the battle decides what it means.
+## One spell in the hand under the grid, drawn as a small card (see
+## Ink.draw_card): the four cards fan out a little, a pressed card lifts.
+## Press and drag from it onto the grid to cast: the slot reports the
+## drag, the battle decides what it means.
 
 signal drag_started(slot: SpellSlot, global_pos: Vector2)
 signal drag_moved(slot: SpellSlot, global_pos: Vector2)
@@ -17,17 +18,12 @@ const ROLE_COLORS := {
 	SpellData.Role.PLACEMENT: Color("#4fb3a9"),
 }
 
-const ELEMENT_COLORS := {
-	&"fire": Color("#ff7043"),
-	&"water": Color("#4fa3e0"),
-}
+const ELEMENT_COLORS := Ink.ELEMENT
 
 
-## The spell's colour: its element, or its role when it has none.
+## The spell's colour: its element, or ink when it has none.
 static func accent(p_spell: SpellData) -> Color:
-	if ELEMENT_COLORS.has(p_spell.element):
-		return ELEMENT_COLORS[p_spell.element]
-	return ROLE_COLORS.get(p_spell.role, TEXT)
+	return Ink.spell_color(p_spell)
 
 
 ## Index in the combat state's equipped spells (CombatState.ULTIMATE for
@@ -54,7 +50,63 @@ var pips: Array[Dictionary] = []:
 var held := false:
 	set(value):
 		held = value
-		queue_redraw()
+		_settle()
+
+## The card itself, a child so it can tilt (containers reset the slot's
+## own rotation).
+var _face: Control
+var _lift := 0.0
+var _time := 0.0
+
+
+func _ready() -> void:
+	_face = Control.new()
+	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_face.draw.connect(_draw_face)
+	add_child(_face)
+	resized.connect(_place_face)
+	_place_face()
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if spell != null and not pips.is_empty() and blocker == "":
+		_face.queue_redraw()
+
+
+func queue_redraw_all() -> void:
+	queue_redraw()
+	if _face != null:
+		_face.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAW and _face != null:
+		_face.queue_redraw()
+
+
+## Card shape (about 5:7) at the bottom of the slot, tilted by its place
+## in the hand.
+func _place_face() -> void:
+	if _face == null:
+		return
+	var h := minf(size.y, size.x / 0.72)
+	var w := h * 0.72
+	_face.size = Vector2(w, h) * 0.94
+	_face.pivot_offset = _face.size / 2.0
+	var n := 4.0
+	var k := get_index() - (n - 1.0) / 2.0 # -1.5 .. 1.5
+	_face.rotation = deg_to_rad(k * 3.5) * (1.0 - _lift)
+	var arc := absf(k) * absf(k) * size.y * 0.025
+	_face.position = Vector2((size.x - _face.size.x) / 2.0, size.y - _face.size.y - size.y * 0.02 + arc - _lift * size.y * 0.1)
+
+
+func _settle() -> void:
+	var t := create_tween()
+	t.tween_method(func(v: float) -> void:
+		_lift = v
+		_place_face(), _lift, 1.0 if held else 0.0, 0.12)
+	queue_redraw_all()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -75,57 +127,31 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var rect := Rect2(Vector2.ZERO, size).grow(-size.x * 0.03)
-	var box := StyleBoxFlat.new()
-	box.bg_color = BACKGROUND
-	box.set_corner_radius_all(int(size.x * 0.1))
+	pass
+
+
+func _draw_face() -> void:
+	var rect := Rect2(Vector2.ZERO, _face.size)
 	var font := get_theme_default_font()
-	var line := maxf(12.0, size.y * 0.15)
 	if spell == null:
-		box.bg_color = BACKGROUND.darkened(0.35)
-		draw_style_box(box, rect)
-		_text(font, empty_label, rect.position.y + rect.size.y * 0.5 + line * 0.35, line, TEXT_DIM, rect)
+		var box := StyleBoxFlat.new()
+		box.draw_center = false
+		box.border_color = Color(Ink.GOLD, 0.25)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(int(rect.size.x * 0.09))
+		_face.draw_style_box(box, rect)
+		Ink.text_fit(_face, font, empty_label, Vector2(0, rect.size.y * 0.55), rect.size.x, rect.size.x * 0.13, Color(Ink.TEXT, 0.35))
 		return
 	var is_ready := blocker == ""
-	box.border_width_top = int(size.y * 0.07)
-	box.border_color = accent(spell)
+	var glow := 0.0
+	if not pips.is_empty() and is_ready:
+		glow = 0.6 + 0.4 * sin(_time * 3.0)
+	var note := "" if is_ready or not pips.is_empty() else blocker
+	Ink.draw_card(_face, rect, spell, font, note, not is_ready and pips.is_empty(), pips, glow)
 	if held:
-		box.set_border_width_all(int(size.y * 0.05))
-		box.border_color = TEXT
-	if not is_ready:
-		box.bg_color = BACKGROUND.darkened(0.3)
-	draw_style_box(box, rect)
-	var color := TEXT if is_ready else TEXT_DIM
-	_text(font, spell.display_name, rect.position.y + rect.size.y * 0.38, line * 1.1, color, rect)
-	if not pips.is_empty():
-		_text(font, "Ready" if is_ready else "Ultimate", rect.position.y + rect.size.y * 0.62, line * 0.85, Color("#7ed37b") if is_ready else TEXT_DIM, rect)
-		_draw_pips(rect)
-		return
-	_text(font, "%d mana · %s" % [spell.mana_cost, spell.range_text()], rect.position.y + rect.size.y * 0.62, line * 0.85, color, rect)
-	_text(font, "Ready" if is_ready else blocker, rect.position.y + rect.size.y * 0.85, line * 0.8, Color("#7ed37b") if is_ready else Color("#e0a35a"), rect)
-
-
-## One dot per pip along the bottom: full in the element's colour once
-## cast, a ring while still needed.
-func _draw_pips(rect: Rect2) -> void:
-	var r := minf(rect.size.x * 0.09, rect.size.y * 0.075)
-	var gap := r * 3.0
-	var y := rect.position.y + rect.size.y * 0.84
-	var x := rect.get_center().x - gap * (pips.size() - 1) / 2.0
-	for pip in pips:
-		var color: Color = ELEMENT_COLORS.get(pip["element"], TEXT)
-		if pip["filled"]:
-			draw_circle(Vector2(x, y), r, color)
-		else:
-			draw_circle(Vector2(x, y), r, BACKGROUND.darkened(0.4))
-			draw_arc(Vector2(x, y), r, 0.0, TAU, 24, color, maxf(2.0, r * 0.3), true)
-		x += gap
-
-
-## Centred text, shrunk to fit the slot's width.
-func _text(font: Font, text: String, baseline: float, font_size: float, color: Color, rect: Rect2) -> void:
-	var room := rect.size.x * 0.9
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size)).x
-	if width > room:
-		font_size *= room / width
-	draw_string(font, Vector2(rect.position.x, baseline), text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, int(font_size), color)
+		var box := StyleBoxFlat.new()
+		box.draw_center = false
+		box.border_color = Ink.GOLD
+		box.set_border_width_all(int(maxf(3.0, rect.size.x * 0.035)))
+		box.set_corner_radius_all(int(rect.size.x * 0.09))
+		_face.draw_style_box(box, rect.grow(rect.size.x * 0.02))

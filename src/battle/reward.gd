@@ -52,25 +52,34 @@ func _build() -> void:
 	_clear()
 	var rows := SpellCards.screen(self)
 	if _choice == null:
-		_header(rows, _title, "Pick a new spell")
+		_header(rows, _title, "Take one spell. Its passive comes with it.")
+		var hand := _hand(rows)
 		for spell in offers:
-			var card := SpellCards.make(spell)
+			var card := SpellCards.tall(spell)
 			card.gui_input.connect(_on_offer_input.bind(spell, card))
-			rows.add_child(card)
+			hand.add_child(card)
 		_filler(rows)
 		var skip := SpellCards.flat_button("Skip")
 		skip.pressed.connect(_finish)
 		rows.add_child(skip)
 		return
 	_header(rows, "Replace which?", "")
-	rows.add_child(SpellCards.make(_choice, true, "New"))
-	var arrow := SpellCards.label("Tap the spell to drop. Its passive goes with it.", 32, SpellCards.TEXT_DIM)
+	var top := _hand(rows)
+	var spacer_l := Control.new()
+	spacer_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer_l)
+	top.add_child(SpellCards.tall(_choice, "New"))
+	var spacer_r := Control.new()
+	spacer_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer_r)
+	var arrow := SpellCards.label("Tap the spell to let go.", 32, SpellCards.TEXT_DIM)
 	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rows.add_child(arrow)
+	var hand := _hand(rows)
 	for spell in equipped:
-		var card := SpellCards.make(spell)
+		var card := SpellCards.tall(spell)
 		card.gui_input.connect(_on_replace_input.bind(spell, card))
-		rows.add_child(card)
+		hand.add_child(card)
 	_filler(rows)
 	var back := SpellCards.flat_button("Back")
 	back.pressed.connect(_back)
@@ -78,13 +87,22 @@ func _build() -> void:
 
 
 func _header(rows: VBoxContainer, title: String, subtitle: String) -> void:
-	var head := SpellCards.label(title, 72, SpellCards.TEXT)
+	var head := SpellCards.title(title, 72, SpellCards.TEXT)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rows.add_child(head)
 	if subtitle != "":
 		var sub := SpellCards.label(subtitle, 38, SpellCards.TEXT_DIM)
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rows.add_child(sub)
+
+
+## A row of cards, side by side.
+func _hand(rows: VBoxContainer) -> HBoxContainer:
+	var hand := HBoxContainer.new()
+	hand.add_theme_constant_override("separation", 48)
+	hand.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.add_child(hand)
+	return hand
 
 
 func _filler(rows: VBoxContainer) -> void:
@@ -98,7 +116,8 @@ func _tapped(event: InputEvent, card: Control) -> bool:
 	if _busy or not SpellCards.is_tap(event):
 		return false
 	_busy = true
-	card.modulate = Color(1.25, 1.25, 1.25)
+	var lift := card.create_tween()
+	lift.tween_property(card, "position:y", card.position.y - 24.0, 0.1)
 	await get_tree().create_timer(0.12).timeout
 	_busy = false
 	return true

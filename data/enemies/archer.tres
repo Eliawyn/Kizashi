@@ -12,5 +12,5 @@ max_hp = 11
 damage = 3
 steps = 2
 reach = 99
-color = Color(0.773, 0.424, 0.941, 1)
+color = Color(0.784, 0.584, 0.18, 1)
 shape = &"triangle"

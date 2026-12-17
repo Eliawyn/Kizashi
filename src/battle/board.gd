@@ -1,9 +1,10 @@
 class_name Board
 extends Control
-## Draws a GridState as tiles, shows overlays (reach, path, danger) and turns
-## presses into drag gestures over cells.
+## Draws a GridState as dark stone slabs seen from above, shows overlays
+## (reach, path, danger) and turns presses into drag gestures over cells.
 ## Tile size = min(width / columns, height / rows), grid centred in this
-## control, recomputed whenever the control is resized.
+## control, recomputed whenever the control is resized. Each slab gets a
+## thin front lip so the board reads as stone without any perspective.
 ##
 ## Input arrives as mouse events: on iPhone, Godot's "emulate mouse from
 ## touch" (on by default) turns a finger into the left button, so one code
@@ -20,7 +21,14 @@ const NO_CELL := Vector2i(-1, -1)
 
 var grid: GridState
 var tile_size := 0.0
+## Same as tile_size (kept for the characters' sizing).
+var front_unit := 0.0
+## Local y of the board's top edge.
+var back_y := 0.0
 var origin := Vector2.ZERO
+
+## The dotted omen lines from the enemy to its target tiles.
+var intent: Intent
 
 var _tiles := {} # Vector2i -> Tile
 var _dragging := false
@@ -37,10 +45,25 @@ func setup(p_grid: GridState) -> void:
 			var tile: Tile = TILE_SCENE.instantiate()
 			tile.cell = Vector2i(x, y)
 			tile.look = Tile.Look.OBSTACLE if grid.is_obstacle(tile.cell) else Tile.Look.FLOOR
+			tile.lantern = tile.look == Tile.Look.OBSTACLE and _is_lone_rock(tile.cell)
 			add_child(tile)
 			move_child(tile, _tiles.size()) # tiles stay under units
 			_tiles[tile.cell] = tile
+	if intent == null:
+		intent = Intent.new()
+		intent.board = self
+		add_child(intent)
 	_layout()
+
+
+## A rock with no rock around it (diagonals too): drawn as a stone
+## lantern instead.
+func _is_lone_rock(cell: Vector2i) -> bool:
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			if (dx != 0 or dy != 0) and grid.is_obstacle(cell + Vector2i(dx, dy)):
+				return false
+	return true
 
 
 func _notification(what: int) -> void:
@@ -49,16 +72,36 @@ func _notification(what: int) -> void:
 
 
 func _layout() -> void:
-	if grid == null:
+	if grid == null or size.x <= 0.0:
 		return
-	tile_size = floorf(minf(size.x / grid.columns, size.y / grid.rows))
+	# Room under the last row for the slabs' lip.
+	tile_size = floorf(minf(size.x / grid.columns, size.y / (grid.rows + 0.1)))
+	front_unit = tile_size
 	var grid_size := Vector2(grid.columns, grid.rows) * tile_size
 	origin = ((size - grid_size) / 2.0).floor()
+	back_y = origin.y
 	for cell: Vector2i in _tiles:
 		var tile: Tile = _tiles[cell]
-		tile.position = origin + Vector2(cell) * tile_size
-		tile.size = Vector2(tile_size, tile_size)
+		var center := cell_center(cell)
+		var half := tile_size * 0.46
+		var points := PackedVector2Array([center + Vector2(-half, -half), center + Vector2(half, -half), center + Vector2(half, half), center + Vector2(-half, half)])
+		var thickness := tile_size * 0.07
+		var box := Rect2(points[0], Vector2(half, half) * 2.0).grow(tile_size * 0.6)
+		tile.position = box.position
+		tile.size = box.size
+		var local := PackedVector2Array()
+		for point in points:
+			local.append(point - box.position)
+		tile.unit = tile_size
+		tile.thickness = thickness
+		tile.depth = 1.0
+		tile.quad = local
 	layout_changed.emit()
+
+
+## Characters keep one size: the board is flat.
+func depth_scale(_y: float) -> float:
+	return 1.0
 
 
 func cell_center(cell: Vector2i) -> Vector2:
@@ -76,6 +119,36 @@ func cell_at(local_pos: Vector2) -> Vector2i:
 		return NO_CELL
 	var cell := Vector2i(((local_pos - origin) / tile_size).floor())
 	return cell if grid.is_inside(cell) else NO_CELL
+
+
+# --- Light and depth ------------------------------------------------------
+
+## Keeps the characters drawn back to front, and lights the slabs
+## around the player's lantern.
+func _process(_delta: float) -> void:
+	var pawns: Array[Node] = []
+	var lamp := Vector2.INF
+	for child in get_children():
+		if child is Pawn:
+			pawns.append(child)
+			if child.kind == &"player" and not child.ghost:
+				lamp = child.position
+	pawns.sort_custom(func(a: Node, b: Node) -> bool: return a.position.y < b.position.y)
+	var first := _tiles.size()
+	for i in pawns.size():
+		if pawns[i].get_index() != first + i:
+			move_child(pawns[i], first + i)
+	if intent != null and intent.get_index() != get_child_count() - 1:
+		move_child(intent, -1)
+	if lamp == Vector2.INF:
+		return
+	for cell: Vector2i in _tiles:
+		var tile: Tile = _tiles[cell]
+		var d := cell_center(cell).distance_to(lamp) / maxf(1.0, tile_size)
+		var light := clampf(1.0 - d / 2.4, 0.0, 1.0)
+		light = light * light
+		if absf(tile.light - light) > 0.02:
+			tile.light = light
 
 
 # --- Overlays -------------------------------------------------------------
@@ -102,10 +175,14 @@ func show_area(cells: Array) -> void:
 
 func show_danger(cells: Array) -> void:
 	_set_flag("danger", cells)
+	if intent != null:
+		intent.cells = cells.duplicate()
 
 
 func show_danger_later(cells: Array) -> void:
 	_set_flag("danger_later", cells)
+	if intent != null:
+		intent.later = cells.duplicate()
 
 
 ## Syncs every tile's ground with `ground` (cell -> {kind, turns}).

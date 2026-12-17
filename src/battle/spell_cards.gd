@@ -4,12 +4,12 @@ extends RefCounted
 ## reward screen: name and cost, what it does, and its passive, in three
 ## short lines. The caller connects the card's `gui_input` for taps.
 
-const BACKGROUND := Color(0.105882, 0.121569, 0.164706, 1.0)
-const CARD := Color("#2e3445")
-const TEXT := Color("#f4f1e8")
-const TEXT_DIM := Color("#8b93a7")
-const GUARD := Color("#7ed37b")
-const FRAGILE := Color("#ff8a7a")
+const BACKGROUND := Ink.BG
+const CARD := Ink.PANEL_HIGH
+const TEXT := Ink.TEXT
+const TEXT_DIM := Ink.TEXT_DIM
+const GUARD := Ink.GOOD
+const FRAGILE := Ink.VERMILION
 
 
 ## `outlined` draws a light border (the current pick). `tag`, when set,
@@ -59,6 +59,44 @@ static func make(spell: SpellData, outlined := false, tag := "") -> PanelContain
 	return card
 
 
+## A spell offered as a real card: the small card art on top (seal,
+## name, cost, range), then what it does and its passive in a few words
+## underneath. The caller connects `gui_input` for taps.
+static func tall(spell: SpellData, tag := "") -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_STOP
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 14)
+	if tag != "":
+		var tag_label := label(tag, 32, Ink.GOLD)
+		tag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(tag_label)
+	var art := Control.new()
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.custom_minimum_size = Vector2(0, 440)
+	art.draw.connect(func() -> void:
+		var h := art.size.y
+		var w := minf(art.size.x * 0.9, h * 0.72)
+		Ink.draw_card(art, Rect2(Vector2((art.size.x - w) / 2.0, 0), Vector2(w, h * 0.97)), spell, art.get_theme_default_font()))
+	column.add_child(art)
+	var kind := "Melee" if spell.is_melee() else "Ranged"
+	var what := label("%s\n%s" % [kind, spell.description], 28, TEXT)
+	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(what)
+	if spell.passive_description != "":
+		var passive := label(spell.passive_description, 26, FRAGILE if spell.passive_fragility > 0 else GUARD)
+		passive.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(passive)
+	return column
+
+
+## A label in the serif title font.
+static func title(text: String, font_size: int, color: Color) -> Label:
+	var result := label(text, font_size, color)
+	result.add_theme_font_override("font", Ink.title_font())
+	return result
+
+
 static func label(text: String, font_size: int, color: Color) -> Label:
 	var result := Label.new()
 	result.text = text
@@ -83,10 +121,10 @@ static func flat_button(text: String) -> Button:
 
 ## Dark full-screen background plus a margin and a column to fill.
 static func screen(parent: Control) -> VBoxContainer:
-	var back := ColorRect.new()
-	back.color = BACKGROUND
+	var back := Night.new()
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.show_torii = false
+	back.horizon = 1500.0
 	parent.add_child(back)
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)

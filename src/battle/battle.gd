@@ -21,11 +21,13 @@ const PLAYER_COLOR := Color("#f2c14e")
 const ENEMY_COLOR := Color("#e0524a")
 const EVENT_PAUSE := 0.15
 
-@export var columns := 5
-@export var rows := 7
-@export var obstacles: Array[Vector2i] = [Vector2i(1, 2), Vector2i(3, 4)]
-@export var player_start := Vector2i(2, 6)
-@export var enemy_start := Vector2i(2, 0)
+@export var columns := 7
+@export var rows := 9
+## Share of the grid covered by rocks (see MapGen); each fight gets its
+## own map, generated from the run's seed.
+@export_range(0.0, 0.3) var rock_density := 0.18
+@export var player_start := Vector2i(3, 8)
+@export var enemy_start := Vector2i(3, 0)
 ## The three spells every run starts with, in slot order.
 @export var starter_spells: Array[SpellData] = []
 ## Spells the rewards offer, by their tier.
@@ -52,6 +54,9 @@ var _move_preview_cell := Board.NO_CELL
 var spells: Array[SpellData] = []
 ## Index of the current fight in `enemies`.
 var fight := 0
+## Picked when a run starts; fight N's map comes from run_seed + N, so a
+## retried fight keeps its map.
+var run_seed := 0
 ## Set once the end of the fight has been handled (reward opened).
 var _fight_done := false
 ## Enemy intro: a dimmed screen with a card; a tap dismisses it.
@@ -59,10 +64,11 @@ var _intro: Control
 var _intro_card: Label
 
 @onready var board: Board = %Board
+@onready var background: Night = $Background
 @onready var top_bar: Control = %TopBar
 @onready var turn_label: Label = %TurnLabel
 @onready var bottom_bar: Control = %BottomBar
-@onready var stats_label: Label = %StatsLabel
+@onready var stats_label: Vitals = %StatsLabel
 @onready var end_turn_button: Button = %EndTurnButton
 @onready var slots: Array[SpellSlot] = [%Slot1, %Slot2, %Slot3, %UltimateSlot]
 @onready var spell_cursor: SpellCursor = %SpellCursor
@@ -84,6 +90,10 @@ func _ready() -> void:
 		slot.drag_moved.connect(_on_slot_drag_moved)
 		slot.drag_ended.connect(_on_slot_drag_ended)
 	end_turn_button.pressed.connect(_on_end_turn_pressed)
+	turn_label.add_theme_font_override("font", Ink.title_font())
+	result_label.add_theme_font_override("font", Ink.title_font())
+	for button in [end_turn_button, restart_button, change_spells_button]:
+		button.add_theme_font_override("font", Ink.title_font())
 	restart_button.pressed.connect(new_battle)
 	change_spells_button.pressed.connect(_open_home)
 	home.started.connect(_start_run)
@@ -105,6 +115,7 @@ func _start_run() -> void:
 	home.hide()
 	spells = starter_spells.duplicate()
 	fight = 0
+	run_seed = randi()
 	new_battle()
 
 
@@ -123,7 +134,8 @@ func _enemy_data() -> EnemyData:
 
 func new_battle() -> void:
 	var enemy_data := _enemy_data()
-	state = CombatState.new_battle(GridState.new(columns, rows, obstacles), player_start, enemy_start, spells, enemy_data, ultimate_spell)
+	var rocks := MapGen.generate(columns, rows, player_start, enemy_start, run_seed + fight * 101, rock_density)
+	state = CombatState.new_battle(GridState.new(columns, rows, rocks), player_start, enemy_start, spells, enemy_data, ultimate_spell)
 	mode = Mode.IDLE
 	_fight_done = false
 	for pawn in [player, enemy, ghost, push_ghost]:
@@ -136,15 +148,18 @@ func new_battle() -> void:
 	board.setup(state.grid)
 	var enemy_color := enemy_data.color if enemy_data != null else ENEMY_COLOR
 	var enemy_shape: Pawn.Shape = Pawn.SHAPE_NAMES.get(enemy_data.shape, Pawn.Shape.DIAMOND) if enemy_data != null else Pawn.Shape.DIAMOND
-	enemy = _make_pawn(enemy_color, enemy_shape)
-	player = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
-	ghost = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE)
+	var enemy_kind: StringName = enemy_data.id if enemy_data != null else &"brute"
+	enemy = _make_pawn(enemy_color, enemy_shape, enemy_kind)
+	player = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE, &"player")
+	ghost = _make_pawn(PLAYER_COLOR, Pawn.Shape.CIRCLE, &"player")
 	ghost.ghost = true
-	push_ghost = _make_pawn(enemy_color, enemy_shape)
+	push_ghost = _make_pawn(enemy_color, enemy_shape, enemy_kind)
 	push_ghost.ghost = true
 	push_ghost.hide()
 	push_ghost.preview_damage = -1
 	ghost.hide()
+	board.intent.source = enemy
+	board.move_child(board.intent, -1)
 	for slot in slots:
 		slot.spell = state.spell_at(slot.index)
 	_snap_pawns()
@@ -163,16 +178,21 @@ func _make_intro() -> void:
 	_intro.mouse_filter = Control.MOUSE_FILTER_STOP
 	_intro.gui_input.connect(_on_intro_input)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.45)
+	dim.color = Color(Ink.SHADOW, 0.7)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intro.add_child(dim)
-	_intro_card = SpellCards.label("", 44, SpellCards.TEXT)
+	_intro_card = SpellCards.title("", 42, SpellCards.TEXT)
 	_intro_card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_intro_card.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.06, 0.07, 0.1, 0.96)
-	box.set_corner_radius_all(24)
+	box.bg_color = Color(Ink.PANEL, 0.96)
+	box.set_corner_radius_all(14)
+	box.set_border_width_all(3)
+	box.border_color = Color(Ink.GOLD, 0.8)
+	box.shadow_color = Color(Ink.SHADOW, 0.6)
+	box.shadow_size = 12
+	box.shadow_offset = Vector2(6, 10)
 	box.set_content_margin_all(40)
 	_intro_card.add_theme_stylebox_override("normal", box)
 	_intro.add_child(_intro_card)
@@ -183,7 +203,7 @@ func _make_intro() -> void:
 
 ## "Fight 2/4", the enemy's name in its colour and how it attacks.
 func _show_intro(data: EnemyData) -> void:
-	_intro_card.text = "Fight %d/%d\n%s\n%s\n\nTap to fight" % [fight + 1, enemies.size(), data.display_name, data.description]
+	_intro_card.text = "Omen %d of %d\n\n%s\n%s\n\nTap to face it" % [fight + 1, enemies.size(), data.display_name.to_upper(), data.description]
 	var card_size := Vector2(board.size.x * 0.88, board.size.y * 0.36)
 	_intro_card.size = card_size
 	# Measured again now that it has its width (else it keeps the height
@@ -200,10 +220,11 @@ func _on_intro_input(event: InputEvent) -> void:
 		_intro.hide()
 
 
-func _make_pawn(color: Color, shape: Pawn.Shape) -> Pawn:
+func _make_pawn(color: Color, shape: Pawn.Shape, kind: StringName) -> Pawn:
 	var pawn := Pawn.new()
 	pawn.color = color
 	pawn.shape = shape
+	pawn.kind = kind
 	board.add_child(pawn)
 	return pawn
 
@@ -250,10 +271,13 @@ func _snap_pawns() -> void:
 		var pawn: Pawn = pair[0]
 		var unit: Unit = pair[1]
 		pawn.stop()
-		pawn.radius = board.tile_size * 0.32
+		pawn.radius = board.front_unit * 0.3
 		pawn.position = board.cell_center(unit.pos)
-	ghost.radius = board.tile_size * 0.32
-	push_ghost.radius = board.tile_size * 0.32
+	ghost.radius = board.front_unit * 0.3
+	push_ghost.radius = board.front_unit * 0.3
+	background.horizon = board.position.y + board.back_y
+	background.show_moon = false
+	background.show_torii = false
 	spell_cursor.chip_radius = board.tile_size * 0.26
 	spell_cursor.card_rect = top_bar.get_global_rect()
 
@@ -271,7 +295,16 @@ func _refresh() -> void:
 	enemy.max_hp = state.enemy.max_hp
 	enemy.hp = state.enemy.hp
 	enemy.burn = state.enemy.statuses.get(CombatState.BURN, 0)
+	_face_each_other()
 	_refresh_hud()
+
+
+## Both characters look toward each other (unless lined up vertically).
+func _face_each_other() -> void:
+	var dx := state.enemy.pos.x - state.player.pos.x
+	if dx != 0:
+		player.facing = signf(dx)
+		enemy.facing = -signf(dx)
 
 
 func _refresh_hud() -> void:
@@ -281,10 +314,9 @@ func _refresh_hud() -> void:
 	elif state.phase == CombatState.Phase.ENEMY:
 		whose = "Enemy turn"
 	turn_label.text = "%s   ·   %s" % [_fight_name(), whose]
-	stats_label.text = "HP %d/%d  ·  MP %d/%d  ·  Mana %d/%d\n%s" % [
-		state.player.hp, state.player.max_hp, state.player.mp, state.player.max_mp,
-		state.player.mana, state.player.max_mana,
-		_passive_text()]
+	turn_label.add_theme_color_override("font_color", Ink.VERMILION if state.phase == CombatState.Phase.ENEMY else Ink.TEXT)
+	stats_label.set_values(state.player.hp, state.player.max_hp, state.player.mana, state.player.max_mana,
+		state.player.mp, state.player.max_mp, _passive_text())
 	end_turn_button.disabled = mode != Mode.IDLE or state.phase != CombatState.Phase.PLAYER
 	for slot in slots:
 		if slot.spell != null:
@@ -329,7 +361,7 @@ func _on_fight_won() -> void:
 ## What the passives do right now, in numbers: how hard the enemy's
 ## attack would hit you here, and at contact when that differs.
 func _passive_text() -> String:
-	var text := "Enemy hit: %d" % state.damage_to_player(state.enemy_damage)
+	var text := "Its blow: %d" % state.damage_to_player(state.enemy_damage)
 	var contact := 0
 	for spell in state.spells:
 		if spell.passive_armor_needs_contact:
@@ -525,8 +557,16 @@ func _play_all(events: Array[Dictionary], label := "") -> void:
 func _play(event: Dictionary) -> void:
 	match event["type"]:
 		"cast":
+			var spell := state.spell_at(event["spell"])
+			var cells: Array = event["cells"]
+			if spell != null and spell.effect != SpellData.Effect.JUMP and not cells.is_empty():
+				var to := Vector2.ZERO
+				for cell: Vector2i in cells:
+					to += board.cell_center(cell)
+				to /= cells.size()
+				await Fx.bolt(board, player.position + Vector2(0, -board.tile_size * 0.2), to, SpellSlot.accent(spell), board.tile_size * 0.07)
 			board.flash(event["cells"])
-			await _wait(0.3)
+			await _wait(0.25)
 		"move":
 			await player.walk(_points(event["path"]))
 		"status":
@@ -540,13 +580,21 @@ func _play(event: Dictionary) -> void:
 			board.flash(event["cells"])
 			await _wait(0.3)
 		"attack":
+			var cells: Array = event["cells"]
 			board.show_danger([])
+			if not cells.is_empty() and state.enemy.is_alive():
+				var to := Vector2.ZERO
+				for cell: Vector2i in cells:
+					to += board.cell_center(cell)
+				to /= cells.size()
+				await Fx.bolt(board, enemy.position + Vector2(0, -board.tile_size * 0.2), to, Ink.VERMILION, board.tile_size * 0.08, 0.26)
 			board.flash(event["cells"])
 			await _wait(0.3)
 		"damage":
 			var pawn := player if event["who"] == "player" else enemy
 			pawn.hp = event["hp"]
 			pawn.hit()
+			Fx.float_text(board, pawn.position + Vector2(0, -board.tile_size * 0.35), "-%d" % event["amount"], Ink.VERMILION, int(board.tile_size * 0.36))
 			await _wait(0.25)
 		"push":
 			var pawn := player if event["who"] == "player" else enemy

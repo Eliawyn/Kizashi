@@ -12,5 +12,5 @@ max_hp = 8
 damage = 2
 steps = 2
 reach = 3
-color = Color(0.878, 0.322, 0.29, 1)
+color = Color(0.776, 0.239, 0.169, 1)
 shape = &"diamond"

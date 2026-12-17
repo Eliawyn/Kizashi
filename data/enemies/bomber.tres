@@ -12,5 +12,5 @@ max_hp = 17
 damage = 4
 steps = 1
 reach = 6
-color = Color(0.69, 0.376, 0.478, 1)
+color = Color(0.776, 0.239, 0.169, 1)
 shape = &"octagon"

@@ -13,7 +13,9 @@ config_version=5
 config/name="Kizashi"
 run/main_scene="uid://de4tgfs3ni0vm"
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.125, 0.149, 0.165, 1)
+boot_splash/image="res://assets/icon/icon.png"
+config/icon="uid://dsfw6d4cc24lf"
 
 [display]
 
