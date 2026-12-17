@@ -1,41 +1,41 @@
 # Kizashi
 
-Roguelite tactique au tour par tour pour mobile, en portrait. On descend dans un donjon combat après combat, sur une petite grille. Les ennemis annoncent leurs attaques à l'avance (les *kizashi*, les présages), et il n'y a aucun hasard caché.
+Kizashi is a turn-based tactical roguelite for mobile, played in portrait. You go down a dungeon one fight at a time, on a small grid. Enemies announce their attacks in advance (the *kizashi*, the omens), and nothing is randomly hidden from you.
 
-Le jeu est fait avec **Godot 4.7** (GDScript), pour iPhone et Android. Pour l'instant c'est un prototype.
+The game is built with **Godot 4.7** (GDScript) for iPhone and Android. It is a prototype for now.
 
-## Ce qu'il faut installer
+## What to install
 
-| Outil | Pourquoi | Où |
+| Tool | Why | Where |
 |---|---|---|
-| **Godot 4.7.x**, version *standard* (pas .NET) | Éditer et lancer le jeu | [godotengine.org/download](https://godotengine.org/download) |
-| **Modèles d'export Godot 4.7.x** | Exporter vers iOS ou Android | Dans Godot : *Éditeur > Gérer les modèles d'export… > Télécharger et installer* |
-| **Xcode** (Mac uniquement) | Installer le jeu sur un iPhone | Mac App Store |
-| **Git** | Récupérer le projet | Déjà présent sur macOS (`git --version`) |
+| **Godot 4.7.x**, *standard* build (not .NET) | Edit and run the game | [godotengine.org/download](https://godotengine.org/download) |
+| **Godot 4.7.x export templates** | Export to iOS or Android | In Godot: *Editor > Manage Export Templates… > Download and Install* |
+| **Xcode** (Mac only) | Install the game on an iPhone | Mac App Store |
+| **Git** | Get the project | Already on macOS (`git --version`) |
 
-Sur Mac, glisse `Godot.app` dans le dossier **Applications**. Le jeu n'utilise aucun plugin ni aucune dépendance externe.
+On a Mac, drag `Godot.app` into **Applications**. The game uses no plugins and no external dependencies.
 
-## Récupérer le projet
+## Get the project
 
 ```bash
 git clone git@github.com:Eliawyn/Kizashi.git kizashi
 ```
 
-## Ouvrir et lancer le jeu
+## Open and run the game
 
-1. Ouvre Godot. Dans le gestionnaire de projets, clique sur **Importer**, choisis le fichier `project.godot` du dossier `kizashi`, puis **Importer et éditer**.
-2. Au premier lancement, Godot importe les ressources. Ça prend quelques secondes.
-3. Appuie sur **F5**, ou sur le bouton ▶ en haut à droite. Une fenêtre au format téléphone (540×960) s'ouvre, et la souris remplace le doigt.
+1. Open Godot. In the Project Manager, click **Import**, pick the `project.godot` file in the `kizashi` folder, then **Import & Edit**.
+2. On first open, Godot imports the assets. This takes a few seconds.
+3. Press **F5** or the ▶ button at the top right. A phone-shaped window (540×960) opens. The mouse stands in for your finger.
 
-**Commandes en jeu**
-- **Se déplacer :** appuie sur ton personnage, glisse jusqu'à une case bleue, puis relâche.
-- **Lancer un sort :** appuie sur une carte de sort, glisse sur une case en surbrillance, puis relâche.
-- Relâcher ailleurs annule l'action.
-- **Fin de tour** laisse jouer l'ennemi.
+**Controls**
+- **Move:** press your character, drag to a blue tile, then release.
+- **Cast a spell:** press a spell card, drag onto a highlighted tile, then release.
+- Releasing anywhere else cancels.
+- **End Turn** lets the enemy act.
 
-## Lancer les tests
+## Run the tests
 
-La logique de combat a ses propres tests, sans interface. Depuis le dossier du projet :
+The combat logic has its own tests, with no UI. From the project folder:
 
 ```bash
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_grid_state.gd
@@ -45,39 +45,39 @@ La logique de combat a ses propres tests, sans interface. Depuis le dossier du p
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_combat_state.gd
 ```
 
-Chaque test affiche `all passed` quand tout va bien. Sous Windows ou Linux, remplace le chemin par celui de ton exécutable Godot.
+Each test prints `all passed` when everything is fine. On Windows or Linux, use the path to your own Godot executable.
 
-## Tester sur iPhone
+## Test on an iPhone
 
-En résumé :
-1. Une seule fois, il faut configurer Xcode, ton compte Apple et le mode développeur de l'iPhone.
-2. Ensuite, dans Godot : *Projet > Exporter… > iOS > Exporter le projet*. Le projet Xcode est créé dans `export/`.
-3. Ouvre `export/kizashi.xcodeproj`, choisis ton équipe dans *Signing & Capabilities*, sélectionne l'iPhone branché, puis lance ▶ (Run).
+In short:
+1. Once, set up Xcode, your Apple account and Developer Mode on the iPhone.
+2. Then in Godot: *Project > Export… > iOS > Export Project*. This creates the Xcode project in `export/`.
+3. Open `export/kizashi.xcodeproj`, pick your team under *Signing & Capabilities*, select the plugged-in iPhone, then press ▶ (Run).
 
-Avec un compte Apple gratuit, l'app cesse de s'ouvrir au bout de 7 jours : il suffit de relancer Run depuis Xcode.
+With a free Apple account, the app stops opening after 7 days. Press Run again in Xcode to fix it.
 
-Toutes les étapes en détail sont dans [docs/TESTING.md](docs/TESTING.md).
+Every step in detail is in [docs/TESTING.md](docs/TESTING.md).
 
-Le dossier `export/` est ignoré par git, les exports ne finissent donc jamais dans les commits.
+The `export/` folder is ignored by git, so exports never end up in commits.
 
-## Organisation du projet
+## Project layout
 
 ```
-project.godot        Réglages du projet (portrait 1080×1920, rendu Mobile)
-main.tscn            Scène principale : l'écran de combat
-src/combat/          Règles du jeu, sans affichage : grille, unités, tours, ennemis
-src/spells/          Définition d'un sort (SpellData)
-src/battle/          Affichage et interactions : plateau, cases, personnages, cartes, écrans
-data/spells/         Sorts gagnables en récompense, un fichier .tres par sort
-data/starters/       Sorts de départ
-data/ultimates/      Sort ultime
-data/enemies/        Types d'ennemis (EnemyData)
-tests/               Tests de la logique de combat
-docs/                Documentation (tester sur Mac et iPhone)
-export_presets.cfg   Préréglage d'export iOS
+project.godot        Project settings (portrait 1080×1920, Mobile renderer)
+main.tscn            Main scene: the battle screen
+src/combat/          Game rules with no display: grid, units, turns, enemies
+src/spells/          What a spell is (SpellData)
+src/battle/          Display and input: board, tiles, characters, cards, screens
+data/spells/         Spells you can win as rewards, one .tres file each
+data/starters/       Starting spells
+data/ultimates/      The ultimate spell
+data/enemies/        Enemy types (EnemyData)
+tests/               Combat logic tests
+docs/                Documentation (testing on Mac and iPhone)
+export_presets.cfg   iOS export preset
 ```
 
-**Principes à garder**
-- **L'état du combat est séparé de l'affichage.** `CombatState` (dans `src/combat/`) ne connaît aucun nœud. Il renvoie des événements que `src/battle/battle.gd` rejoue à l'écran. Les règles restent ainsi testables sans lancer le jeu.
-- **Les sorts et les ennemis sont des données.** Pour en ajouter un, crée un fichier `.tres` dans `data/`, sans toucher au code. Tu peux l'éditer dans l'inspecteur de Godot.
-- **Rien n'est caché ni aléatoire dans les intentions ennemies :** toute attaque est annoncée sur la grille avant de tomber.
+**Principles to keep**
+- **Combat state is separate from display.** `CombatState` (in `src/combat/`) knows nothing about nodes. It returns events that `src/battle/battle.gd` plays back on screen. This keeps the rules testable without running the game.
+- **Spells and enemies are data.** To add one, create a `.tres` file in `data/` without touching code. You can edit it in Godot's inspector.
+- **Enemy intent is never hidden or random:** every attack is shown on the grid before it lands.
