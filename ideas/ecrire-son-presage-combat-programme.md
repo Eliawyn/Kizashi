@@ -86,11 +86,31 @@ Chaque run peut se partager par un code. Un ami qui entre le code tombe sur exac
 
 Techniquement, c’est simple: tout le contenu d’une run dépend d’une graine (seed). Le code, c’est cette graine.
 
+## La timeline: lire le plan temps par temps
+
+Pour rester lisible sur un téléphone, une timeline verticale s'affiche sur la droite de l'écran. Chaque élément correspond à un temps du plan.
+
+- Toucher un élément montre l'action de ce temps sur la grille: celle du joueur et celles des ennemis.
+- À la résolution, les actions se jouent une par une, et la timeline avance avec elles. On ne voit qu'une action à la fois.
+- Les temps déjà joués restent dans la timeline: on garde l'historique et on peut revenir voir ce qui s'est passé.
+
+C'est la réponse au risque de lisibilité: au lieu de tout afficher en même temps, on lit le plan un temps après l'autre.
+
+## Planifier loin: risque et récompense
+
+La longueur du plan devient un choix du joueur. Plus il écrit de temps à l'avance, plus il prend de risques, car les ennemis peuvent le surprendre en route. Mais plus il risque, plus il est récompensé: celui qui ose planifier loin va plus loin.
+
+Question ouverte: quelle récompense pour un plan long?
+
+- Plus d'encre pour les tours suivants.
+- Un multiplicateur de dégâts sur les actions du plan.
+- Une meilleure récompense de fin de salle.
+
 ## Risques et premier prototype
 
 Risques à surveiller:
 
-- **Lisibilité:** trois temps d’avance avec plusieurs ennemis, c’est beaucoup d’information sur un petit écran. Commencer à deux temps si besoin.
+- **Lisibilité:** trois temps d’avance avec plusieurs ennemis, c’est beaucoup d’information sur un petit écran. Commencer à deux temps si besoin. La timeline (voir plus haut) doit y répondre.
 - **Frustration:** un plan raté peut sembler injuste. L’aperçu avant validation et le rembobinage doivent l’atténuer.
 - **Durée:** planifier prend du temps. Garder des salles courtes pour tenir les sessions de 5 à 10 minutes.
 
