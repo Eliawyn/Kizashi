@@ -11,28 +11,28 @@ config_version=5
 [application]
 
 config/name="Kizashi"
-run/main_scene="uid://de4tgfs3ni0vm"
-config/features=PackedStringArray("4.7", "Mobile")
-boot_splash/bg_color=Color(0.125, 0.149, 0.165, 1)
-boot_splash/image="res://assets/icon/icon.png"
-config/icon="uid://dsfw6d4cc24lf"
+config/description="Prototype tactique isométrique, jalon C"
+config/version="0.3.0"
+run/main_scene="res://scenes/combat.tscn"
+config/auto_accept_quit=false
+config/quit_on_go_back=false
+config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/bg_color=Color(0.965, 0.937, 0.859, 1)
+boot_splash/show_image=false
+
+[debug]
+
+gdscript/warnings/untyped_declaration=1
 
 [display]
 
-window/size/viewport_width=1080
-window/size/viewport_height=1920
-window/size/window_width_override=540
-window/size/window_height_override=960
-window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+window/size/viewport_width=390
+window/size/viewport_height=844
 window/handheld/orientation=1
-
-[physics]
-
-3d/physics_engine="Jolt Physics"
 
 [rendering]
 
-rendering_device/driver.windows="d3d12"
-renderer/rendering_method="mobile"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.965, 0.937, 0.859, 1)

@@ -1,0 +1,41 @@
+extends RefCounted
+## Action unique d'un ennemi pour un tour. Les valeurs sont nettes, résistances comprises.
+
+const SHOT: StringName = &"tir"
+const CHARGE: StringName = &"charge"
+const HEAL: StringName = &"soin"
+const STRIKE: StringName = &"frappe"
+const STEP: StringName = &"pas"
+const WAIT: StringName = &"attente"
+const PUSH: StringName = &"pousse"
+const MARK: StringName = &"marque"
+const SLAM: StringName = &"abat"
+const SHIELD: StringName = &"bouclier"
+const CROSS: StringName = &"croix"
+const SEALED: StringName = &"scelle"
+
+var unit_id: int = 0
+var family: StringName = &""
+var type: StringName = WAIT
+var from: Vector2i = Vector2i.ZERO
+## Case d'arrivée de l'unité elle-même.
+var to: Vector2i = Vector2i.ZERO
+var target_id: int = -1
+var target_name: String = ""
+var target_cell: Vector2i = Vector2i(-1, -1)
+var amount: int = 0
+## Cases menacées ou traversées, cible comprise.
+var line: Array[Vector2i] = []
+## Case où la cible sera repoussée, ou (-1, -1).
+var push_to: Vector2i = Vector2i(-1, -1)
+## Cases que cette action va marquer pour l'activation suivante.
+var aimed: Array[Vector2i] = []
+
+
+func is_threat() -> bool:
+	return type in [SHOT, CHARGE, STRIKE, PUSH, SLAM, CROSS]
+
+
+## Frappe annoncée à un tour précédent : son danger est déjà connu de tous.
+func is_posed() -> bool:
+	return type in [SLAM, CROSS]
