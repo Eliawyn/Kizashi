@@ -28,6 +28,7 @@ const BoardInput := preload("res://scripts/ui/board_input.gd")
 const Text := preload("res://scripts/ui/combat_text.gd")
 const RunState := preload("res://scripts/core/run_state.gd")
 const Dungeons := preload("res://scripts/core/dungeons.gd")
+const RunRules := preload("res://scripts/core/run_rules.gd")
 const Accueil := preload("res://scripts/ui/pages/accueil.gd")
 const Hub := preload("res://scripts/ui/pages/hub.gd")
 const BonusPage := preload("res://scripts/ui/pages/bonus.gd")
@@ -61,6 +62,7 @@ var report: Bilan
 var trees: Arbres
 
 var skill: StringName = &""
+var gust_target: Vector2i = Vector2i(-1, -1)
 var preview: Preview
 var inspected: int = NO_UNIT
 var locked: bool = false
@@ -156,6 +158,11 @@ func _build() -> void:
 		audio.set_motif(motif)
 		_refresh_menu())
 	menu.home_requested.connect(_go_home)
+	menu.talents_requested.connect(_on_test_talents)
+	menu.budget_requested.connect(_on_test_budget)
+	menu.replay_requested.connect(_on_replay_spawn)
+	menu.reroll_requested.connect(_on_reroll_spawn)
+	menu.historical_requested.connect(_on_historical_spawn)
 	home.new_run.connect(_on_new_run)
 	home.resume_run.connect(_on_resume_run)
 	home.resume_training.connect(_on_resume_training)
@@ -167,6 +174,7 @@ func _build() -> void:
 		open_menu())
 	hub.dungeon_chosen.connect(_on_dungeon)
 	hub.enter_pressed.connect(_on_enter_stage)
+	hub.spells_chosen.connect(_on_spells)
 	hub.home_pressed.connect(_go_home)
 	bonus_page.chosen.connect(_on_bonus)
 	report.home_pressed.connect(_go_home)
@@ -175,6 +183,8 @@ func _build() -> void:
 	home.intents_toggled.connect(_on_intents)
 	trees.home_pressed.connect(_go_home)
 	trees.unlock_pressed.connect(_on_unlock)
+	trees.equip_pressed.connect(_on_equip)
+	trees.reset_pressed.connect(_on_reset_talents)
 
 
 func _open_session() -> void:
@@ -330,17 +340,43 @@ func _on_skill(chosen: StringName) -> void:
 	var reason: String = Rules.skill_block_reason(session.state, chosen)
 	if chosen == CombatCommand.MOVE and session.move_locked():
 		reason = "Le guide compare d'abord Onde et Braise. « Passer » le libère tout de suite."
-	if reason != "":
+	if reason != "" and not (reason.contains("coûte") and chosen in CombatCommand.SPELLS):
 		_entry = Text.unavailable(chosen, reason)
+		if reason.contains("PA"):
+			skill = chosen
+			_entry = Text.choose(chosen, Rules.range_cells(session.state, chosen).size())
 	else:
 		skill = chosen
-		_entry = Text.choose(chosen, Rules.valid_cells(session.state, chosen).size())
+		_entry = Text.choose(chosen, Rules.range_cells(session.state, chosen).size())
 	refresh()
 
 
 ## Prévisualise la compétence choisie sur une case. Un point hors plateau ne change rien.
 func _aim(cell: Vector2i) -> void:
-	if cell == IsoGrid.INVALID or (preview != null and preview.command.cell == cell):
+	if cell == IsoGrid.INVALID:
+		return
+	if skill == CombatCommand.GUST and gust_target != IsoGrid.INVALID:
+		var dest: Vector2i = cell
+		if not IsoGrid.in_grid(cell) or cell == gust_target:
+			for side: Vector2i in Rules.gust_destinations(session.state, gust_target, session.state.hero().cell):
+				if not IsoGrid.in_grid(side):
+					dest = side
+					break
+		preview = session.preview(skill, gust_target, dest)
+		if preview.ok:
+			_entry = Text.preview(session.state, preview)
+		else:
+			_entry = Text.refused(skill, cell, preview.reason)
+		refresh()
+		return
+	if preview != null and preview.command.cell == cell and skill != CombatCommand.GUST:
+		return
+	if skill == CombatCommand.GUST and session.state.unit_at(cell) != null \
+			and session.state.terrain.get(cell) != CombatState.STEAM:
+		gust_target = cell
+		_entry = {"title": "Rafale : choisis le côté", "body": "Touche la case à gauche ou à droite, même bloquée ou hors grille n'empêche pas le choix."}
+		preview = null
+		refresh()
 		return
 	preview = session.preview(skill, cell)
 	if preview.ok:
@@ -392,6 +428,11 @@ func end_turn() -> void:
 	_default_entry()
 	if not session.state.is_over():
 		_entry["body"] = "Tour %d. %s" % [before.turn, Text.recap(events, before)]
+		if session.state.wave_waiting:
+			_entry["body"] += " Vague en attente : les cases de renfort restent marquées."
+			if session.state.wave_waits >= 3:
+				_show_notice("Vague bloquée", "Les renforts n'ont pas pu apparaître. Reprendre la salle conserve la progression.",
+					Palette.RED, "Reprendre", restart, "Continuer", _close_notice)
 	refresh()
 
 
@@ -427,6 +468,7 @@ func _launch(scenario: StringName, ap: int) -> void:
 	menu.hide()
 	notice.hide()
 	_reset_selection()
+	hud.set_skills(session.state.spells)
 	board.sync(session.state)
 	_default_entry()
 	refresh()
@@ -434,6 +476,7 @@ func _launch(scenario: StringName, ap: int) -> void:
 
 func _reset_selection() -> void:
 	skill = &""
+	gust_target = IsoGrid.INVALID
 	preview = null
 	inspected = NO_UNIT
 
@@ -471,6 +514,7 @@ func _refresh_menu() -> void:
 		menu.show_state(Scenarios.LEARNING, 3, 2, _motif)
 		return
 	menu.show_state(session.state.scenario, session.state.ap_max, session.state.knowledge_of(Scenarios.FAMILY_KILN), _motif)
+	menu.show_spawn(_spawn_debug())
 
 
 func _on_knowledge(level: int) -> void:
@@ -561,9 +605,28 @@ func _refresh_board() -> void:
 	if inspected != NO_UNIT:
 		layer.inspected = s.unit(inspected).cell
 		focus.append(layer.inspected)
+	if s.wave_waiting:
+		layer.waiting = s.pending_cells.duplicate()
 	if skill != &"":
-		layer.reach = Rules.valid_cells(s, skill)
+		if gust_target != IsoGrid.INVALID:
+			layer.reach = []
+			for dest: Vector2i in Rules.gust_destinations(s, gust_target, s.hero().cell):
+				if IsoGrid.in_grid(dest):
+					layer.reach.append(dest)
+				else:
+					layer.hints.append(gust_target)
+		elif skill == CombatCommand.MOVE:
+			layer.reach = Rules.valid_cells(s, skill)
+		else:
+			var overlay: Dictionary = Rules.range_overlay(s, skill)
+			layer.reach = overlay["reach"]
+			layer.hints = overlay["usable"]
+			layer.blocked = overlay["blocked"]
+			layer.too_close = overlay["too_close"]
 		layer.accent = Palette.RED if skill == CombatCommand.EMBER else Palette.WATER
+		if gust_target != IsoGrid.INVALID:
+			layer.target = gust_target
+			layer.target_ok = true
 	if session.guide_running() and session.move_locked() and preview == null:
 		if skill != CombatCommand.EMBER and not session.guide["onde"]:
 			layer.hints.append(IsoGrid.parse_cell("D5"))
@@ -574,6 +637,9 @@ func _refresh_board() -> void:
 		layer.target_ok = preview.ok
 		focus.append(preview.command.cell)
 	if aiming:
+		for event: Dictionary in preview.events:
+			if event.get("type") == &"impact":
+				layer.impacts.append(event["cell"])
 		if skill == CombatCommand.MOVE:
 			layer.path = preview.path
 			layer.path_from = s.hero().cell
@@ -598,7 +664,7 @@ func _refresh_hud(s: CombatState, enemy_turn: bool) -> void:
 	hud.say(_entry)
 	var busy: bool = locked or s.is_over()
 	for key: StringName in hud.skill_buttons:
-		var blocked: bool = Rules.skill_block_reason(session.state, key) != "" or (key == CombatCommand.MOVE and session.move_locked())
+		var blocked: bool = (key == CombatCommand.MOVE and session.move_locked())
 		hud.skill_buttons[key].cost = "%d" % Rules.regles.skill_cost(key)
 		hud.skill_buttons[key].update(skill == key, blocked or busy, busy)
 	hud.end_button.update(false, false, busy or skill != &"")
@@ -750,7 +816,21 @@ func _show_hub() -> void:
 	hub.show_hub(session.run)
 
 
+func _on_spells(first: StringName, second: StringName) -> void:
+	if session.run != null:
+		var third: StringName = &""
+		if session.run.spells.size() > 2:
+			third = session.run.spells[2]
+		RunRules.choose_spells(session.run, first, second, third)
+		session.save()
+
+
 func _on_dungeon(family: StringName) -> void:
+	if session.run != null and session.run.order.is_empty():
+		RunRules.choose_order(session.run, family)
+		session.save()
+		_show_hub()
+		return
 	if session.enter_stage(family):
 		_enter_run_combat()
 
@@ -767,6 +847,7 @@ func _enter_run_combat() -> void:
 	_hide_pages()
 	notice.hide()
 	_reset_selection()
+	hud.set_skills(session.state.spells)
 	board.sync(session.state)
 	board.set_theme(session.run.place() if session.run != null else &"four")
 	_default_entry()
@@ -812,6 +893,24 @@ func _on_unlock(id: String) -> void:
 	_show_trees()
 
 
+func _on_equip(id: String, level: int) -> void:
+	var Talents = load("res://scripts/core/talents.gd")
+	if session.run_in_progress():
+		return
+	Talents.equip(session.meta, id, level)
+	session.save()
+	_show_trees()
+
+
+func _on_reset_talents() -> void:
+	var Talents = load("res://scripts/core/talents.gd")
+	if session.run_in_progress():
+		return
+	Talents.reset_loadout(session.meta)
+	session.save()
+	_show_trees()
+
+
 func _on_intents() -> void:
 	session.set_full_intents(not session.meta.full_intents)
 	_show_home()
@@ -849,3 +948,62 @@ func _motif_for(s: CombatState) -> StringName:
 	if not s.enemies().is_empty() and s.enemies()[0].family == Scenarios.FAMILY_MARSH:
 		return &"marais"
 	return &"four"
+
+
+func _spawn_debug() -> String:
+	var s: CombatState = session.state
+	if s == null or s.spawn_report.is_empty():
+		return "Placement : cartes d'entraînement fixes."
+	var names: PackedStringArray = PackedStringArray()
+	for cell: Vector2i in s.pending_cells:
+		names.append(IsoGrid.cell_name(cell))
+	var kept: PackedStringArray = PackedStringArray()
+	for id: Variant in s.spawn_assign:
+		var cell: Variant = s.spawn_assign[id]
+		if cell is Vector2i:
+			kept.append("%s→%s" % [id, IsoGrid.cell_name(cell)])
+	return "Candidates %s · retenues %s · valides %d · rejets %d · graine %d" % [
+		", ".join(names), ", ".join(kept), int(s.spawn_report.get("valid", 0)),
+		(s.spawn_report.get("rejected", []) as Array).size(), s.spawn_seed]
+
+
+func _on_test_talents() -> void:
+	var Talents = load("res://scripts/core/talents.gd")
+	for id: String in Talents.IDS:
+		session.meta.levels[id] = int(Talents.node(id)["max"])
+	Talents.apply_profile(session.meta, "tout")
+	session.save()
+	_refresh_menu()
+
+
+func _on_test_budget() -> void:
+	session.meta.budget += 4
+	session.save()
+	_refresh_menu()
+
+
+func _on_replay_spawn() -> void:
+	session.replay_spawn()
+	_launch_ready()
+
+
+func _on_reroll_spawn() -> void:
+	session.reroll_spawn()
+	_launch_ready()
+
+
+func _on_historical_spawn() -> void:
+	session.force_historical()
+	_launch_ready()
+
+
+func _launch_ready() -> void:
+	board.set_theme(&"four")
+	_hide_pages()
+	menu.hide()
+	notice.hide()
+	_reset_selection()
+	hud.set_skills(session.state.spells)
+	board.sync(session.state)
+	_default_entry()
+	refresh()

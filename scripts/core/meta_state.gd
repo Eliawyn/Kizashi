@@ -16,6 +16,11 @@ const MEASURES: Array[String] = ["turns", "damage", "intents", "braise", "onde"]
 var points: int = 0
 ## Nœuds débloqués, dans l'ordre d'achat.
 var nodes: Array[String] = []
+## Niveaux acquis et équipés du jalon D. id -> niveau.
+var levels: Dictionary = {}
+var equipped: Dictionary = {}
+var budget: int = 8
+var migrated_d: bool = false
 ## Comparaison : intentions complètes dès le début de la prochaine salle.
 var full_intents: bool = false
 ## famille -> {met, wins}
@@ -64,6 +69,8 @@ func to_dict() -> Dictionary:
 	return {
 		"points": points, "nodes": bought, "full_intents": full_intents,
 		"families": known, "achievements": earned, "measures": totals,
+		"levels": levels.duplicate(), "equipped": equipped.duplicate(),
+		"budget": budget, "migrated_d": migrated_d,
 	}
 
 
@@ -81,9 +88,27 @@ static func from_dict(data: Dictionary) -> MetaState:
 	meta.points = int(data["points"])
 	meta.full_intents = bool(data["full_intents"])
 	for id: Variant in data["nodes"]:
-		if not id is String or not str(id) in NODES or str(id) in meta.nodes:
+		if not id is String or str(id) in meta.nodes:
+			return null
+		if not str(id) in NODES and not str(id) in ["V1", "I2"]:
 			return null
 		meta.nodes.append(str(id))
+	if data.get("levels") is Dictionary:
+		for key: Variant in data["levels"]:
+			if CombatState.is_whole(data["levels"][key]):
+				meta.levels[str(key)] = int(data["levels"][key])
+	if data.get("equipped") is Dictionary:
+		for key: Variant in data["equipped"]:
+			if CombatState.is_whole(data["equipped"][key]):
+				meta.equipped[str(key)] = int(data["equipped"][key])
+	if CombatState.is_whole(data.get("budget", 8)):
+		meta.budget = maxi(1, int(data.get("budget", 8)))
+	if data.get("migrated_d") is bool:
+		meta.migrated_d = data["migrated_d"]
+	if not meta.migrated_d:
+		var Talents = load("res://scripts/core/talents.gd")
+		Talents.migrate_legacy(meta)
+		meta.migrated_d = true
 	for family: StringName in FAMILIES:
 		var entry: Variant = (data["families"] as Dictionary).get(String(family))
 		if not entry is Dictionary:

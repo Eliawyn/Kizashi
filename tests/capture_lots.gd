@@ -48,6 +48,7 @@ func _capture_size(size: Vector2i) -> void:
 	await _frames(3)
 	await _shot("hub", size)
 	scene._on_dungeon(Dungeons.KILN)
+	scene._on_enter_stage()
 	await _frames(4)
 	await _shot("combat", size)
 	_win_fight()

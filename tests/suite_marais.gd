@@ -7,12 +7,12 @@ func test_crabe_pousse_et_bloque() -> void:
 	var actions: Array[EnemyAction] = finish(s)
 	equal(actions[0].type, EnemyAction.PUSH, "pousse au contact")
 	equal(s.hero().hp, 16, "2 dégâts")
-	equal(s.hero().cell, at("D6"), "recul d'une case")
+	equal(s.hero().cell, at("D7"), "recul de deux cases")
 	s = empty_state("D8")
 	add_enemy(s, 1, &"crabe", "D7")
 	s.obstacles[at("D9")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	finish(s)
-	equal(s.hero().hp, 15, "3 dégâts si bloqué")
+	equal(s.hero().hp, 12, "2 + collision 4")
 	equal(s.hero().cell, at("D8"), "pas de recul")
 
 
@@ -27,8 +27,8 @@ func test_heron_marque_puis_frappe() -> void:
 	equal(s.hero().hp, 18, "frappe vide si l'héroïne a bougé")
 	s.hero().cell = at("D5")
 	equal(finish(s)[0].type, EnemyAction.MARK, "remarque ensuite")
-	finish(s)
-	equal(s.hero().hp, 13, "5 dégâts sur la marque")
+	equal(finish(s)[0].type, EnemyAction.FAN, "puis frappe l'éventail")
+	equal(s.hero().hp, 15, "3 dégâts sur l'éventail")
 	s = empty_state("D5")
 	add_enemy(s, 1, &"heron", "D2")
 	finish(s)
@@ -46,12 +46,12 @@ func test_lotus_bouclier() -> void:
 	add_enemy(s, 2, &"heron", "E3")
 	add_enemy(s, 3, &"lotus", "D3")
 	equal(finish(s)[2].type, EnemyAction.SHIELD, "lotus protège")
-	equal(crab.shield, 2, "allié le plus bas")
+	equal(crab.shield, 4, "bouclier renforcé")
 	equal(s.unit(2).shield, 0, "un seul protégé")
 	var events: Array[Dictionary] = []
 	Rules.hurt(s, crab, 2, true, events)
 	equal(crab.hp, 3, "bouclier absorbe")
-	equal(crab.shield, 0, "bouclier consommé")
+	equal(crab.shield, 2, "bouclier entamé")
 	s.unit(3).hp = 1
 	Rules.hurt(s, s.unit(3), 9, true, events)
 	# Le crabe n'est plus protégé : le lotus est mort avant de reposer le bouclier.
@@ -61,8 +61,8 @@ func test_lotus_bouclier() -> void:
 func test_lotus_frappe_sans_allie() -> void:
 	var s: CombatState = empty_state("D5")
 	add_enemy(s, 1, &"lotus", "D4")
-	equal(finish(s)[0].type, EnemyAction.STRIKE, "frappe au contact")
-	equal(s.hero().hp, 17, "1 dégât")
+	equal(finish(s)[0].type, EnemyAction.INCENSE, "trait magique")
+	equal(s.hero().hp, 16, "2 dégâts")
 
 
 func test_vapeur_inutile_contre_les_marais() -> void:

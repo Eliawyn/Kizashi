@@ -9,6 +9,11 @@ signal guide_requested
 signal settings_changed
 signal motif_chosen(motif: StringName)
 signal home_requested
+signal talents_requested
+signal budget_requested
+signal replay_requested
+signal reroll_requested
+signal historical_requested
 
 const InkButton := preload("res://scripts/ui/ink_button.gd")
 const Fonts := preload("res://scripts/ui/ui_theme.gd")
@@ -24,6 +29,7 @@ var close_button: InkButton
 var _settings: Settings
 var _list: VBoxContainer
 var _margin: MarginContainer
+var spawn_label: Label
 
 
 func setup(settings: Settings) -> void:
@@ -89,6 +95,24 @@ func _fill() -> void:
 	var comfort: HBoxContainer = _row()
 	_option(comfort, "calme", "Animations réduites", _toggle.bind("reduced_motion"))
 	_option(comfort, "guide", "Revoir le guide", guide_requested.emit)
+	_heading("Salles de donjon")
+	var rooms: Array[StringName] = [&"four_1", &"four_2", &"marais_1", &"marais_2", &"seuil_1"]
+	for i: int in range(0, rooms.size(), 2):
+		var room_row: HBoxContainer = _row()
+		for id: StringName in rooms.slice(i, i + 2):
+			_option(room_row, id, String(id).replace("_", " "), scenario_chosen.emit.bind(id))
+	_heading("Jalon D")
+	var d_row: HBoxContainer = _row()
+	_option(d_row, "talents", "Tout équiper", talents_requested.emit)
+	_option(d_row, "budget", "Budget +4", budget_requested.emit)
+	var seed_row: HBoxContainer = _row()
+	_option(seed_row, "rejeu", "Rejouer placement", replay_requested.emit)
+	_option(seed_row, "retirage", "Nouveau placement", reroll_requested.emit)
+	var hist_row: HBoxContainer = _row()
+	_option(hist_row, "historique", "Départ historique", historical_requested.emit)
+	spawn_label = Fonts.label("Placement : cartes d'entraînement fixes.", 13)
+	spawn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_list.add_child(spawn_label)
 	_heading("Partie")
 	var home_row: HBoxContainer = _row()
 	_option(home_row, "accueil", "Accueil", home_requested.emit)
@@ -144,6 +168,11 @@ func _volume(caption: String, property: String) -> void:
 func _toggle(property: String) -> void:
 	_settings.set(property, not bool(_settings.get(property)))
 	settings_changed.emit()
+
+
+func show_spawn(text: String) -> void:
+	if spawn_label != null:
+		spawn_label.text = text
 
 
 func arrange(area: Vector2, insets: Vector4) -> void:

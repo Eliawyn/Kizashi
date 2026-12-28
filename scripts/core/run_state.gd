@@ -15,8 +15,9 @@ const EXIT_BONUS: StringName = &"bonus_sortie"
 const REPORT: StringName = &"bilan"
 const PHASES: Array[StringName] = [HUB, COMBAT, ROOM_BONUS, EXIT_BONUS, REPORT]
 
-const ROOM_CHOICES: Array[String] = ["ember_damage", "wave_range"]
-const EXIT_CHOICES: Array[String] = ["hero_hp", "staff_damage"]
+const ROOM_CHOICES: Array[String] = ["ember_damage", "wave_range", "gust_range", "hook_damage"]
+const EXIT_CHOICES: Array[String] = ["hero_hp", "staff_damage", "staff_focus", "room_shield"]
+const SPELL_CHOICES: Array[StringName] = [&"braise", &"onde", &"rafale", &"grappin"]
 
 var phase: StringName = HUB
 ## Les deux donjons dans l'ordre choisi. Vide tant que l'ordre n'est pas arrêté.
@@ -45,6 +46,12 @@ var legacy_full: bool = false
 var measures: Dictionary = {"turns": 0, "damage": 0, "intents": 0, "braise": 0, "onde": 0}
 ## Familles apparues dans le combat en cours. Les morts quittent l'état, pas cette liste.
 var fight_families: Array[StringName] = []
+## Paire équipée pour l'étape en cours. Conservée d'une salle à l'autre.
+var spells: Array[StringName] = [&"braise", &"onde"]
+## Bonus d'arbre figés au début de la run.
+var talent_bonus: Dictionary = {}
+var v3_used: bool = false
+var v5_used: bool = false
 
 
 func hp_max() -> int:
@@ -55,11 +62,16 @@ func hp_max() -> int:
 func active_bonus() -> Dictionary:
 	var active: Dictionary = {}
 	for key: String in CombatState.BONUSES:
-		var count: int = _count(key, stage if key in ROOM_CHOICES else -1)
+		var room_bonus: bool = key in ["ember_damage", "wave_range", "gust_range", "hook_damage"]
+		var count: int = _count(key, stage if room_bonus else -1)
 		if count > 0:
 			active[key] = count * regles.bonus_value(key)
-	if tree_wave > 0:
+	for key: String in talent_bonus:
+		active[key] = int(active.get(key, 0)) + int(talent_bonus[key])
+	if tree_wave > 0 and &"onde" in spells and not talent_bonus.has("wave_range"):
 		active["wave_range"] = int(active.get("wave_range", 0)) + tree_wave
+	if _count("staff_damage", -1) > 0 and not active.has("staff_focus"):
+		active["staff_focus"] = regles.bonus_staff_damage
 	return active
 
 
@@ -109,7 +121,16 @@ func to_dict() -> Dictionary:
 		"points_gained": points_gained, "legacy_full": legacy_full,
 		"measures": measures.duplicate(),
 		"fight_families": _family_names(),
+		"spells": _spell_names(), "talent_bonus": talent_bonus.duplicate(),
+		"v3_used": v3_used, "v5_used": v5_used,
 	}
+
+
+func _spell_names() -> Array[String]:
+	var names: Array[String] = []
+	for spell: StringName in spells:
+		names.append(String(spell))
+	return names
 
 
 func _family_names() -> Array[String]:
@@ -142,6 +163,14 @@ static func from_dict(data: Dictionary) -> RunState:
 	r.seed = str(data["seed"]).to_int()
 	r.tree_hp = int(data["tree_hp"])
 	r.tree_wave = int(data["tree_wave"])
+	if data.get("talent_bonus") is Dictionary:
+		for key: Variant in data["talent_bonus"]:
+			if CombatState.is_whole(data["talent_bonus"][key]):
+				r.talent_bonus[str(key)] = int(data["talent_bonus"][key])
+	if data.get("v3_used") is bool:
+		r.v3_used = data["v3_used"]
+	if data.get("v5_used") is bool:
+		r.v5_used = data["v5_used"]
 	r.points_gained = int(data["points_gained"])
 	r.credited = bool(data["credited"])
 	r.legacy_full = bool(data["legacy_full"])
@@ -152,6 +181,14 @@ static func from_dict(data: Dictionary) -> RunState:
 		if not CombatState.is_whole(value) or int(value) < 0:
 			return null
 		r.measures[key] = int(value)
+	if data.get("spells") is Array and (data["spells"] as Array).size() >= 2 \
+			and (data["spells"] as Array).size() <= 3:
+		r.spells.clear()
+		for spell: Variant in data["spells"]:
+			if spell is String and StringName(str(spell)) in SPELL_CHOICES and not StringName(str(spell)) in r.spells:
+				r.spells.append(StringName(str(spell)))
+		if r.spells.size() < 2:
+			r.spells = [&"braise", &"onde"]
 	for family: Variant in data["fight_families"]:
 		if not family is String or not StringName(str(family)) in MetaFamilies.FAMILIES or StringName(str(family)) in r.fight_families:
 			return null

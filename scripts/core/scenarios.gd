@@ -63,6 +63,7 @@ static func empty_state(scenario: StringName, ap: int, knowledge_level: int) -> 
 	s.scenario = scenario
 	s.ap_max = ap if ap > 0 else regles.ap_default
 	s.ap = s.ap_max
+	s.spells = [&"braise", &"onde"]
 	for family: StringName in FAMILIES:
 		s.knowledge[family] = knowledge_level
 	return s
@@ -90,6 +91,8 @@ static func make_unit(id: int, kind: StringName, cell: Vector2i) -> UnitState:
 	u.hp = u.hp_max
 	u.res_phys = int(sheet["phys"])
 	u.res_mag = int(sheet["mag"])
+	u.mp_max = int(sheet.get("mp", 0))
+	u.mp = u.mp_max
 	return u
 
 

@@ -52,7 +52,11 @@ static func choose(skill: StringName, count: int) -> Dictionary:
 		CombatCommand.EMBER:
 			hint = "Ligne droite. Blesse un ennemi ou pose du feu."
 		CombatCommand.WAVE:
-			hint = "Ligne droite. Blesse un ennemi ou pose de l'eau."
+			hint = "Ligne droite. Blesse et repousse, ou pose de l'eau."
+		CombatCommand.GUST:
+			hint = "Décale un ennemi de côté, ou dissipe une vapeur."
+		CombatCommand.HOOK:
+			hint = "Attire un ennemi et inflige 3 dégâts."
 	var lines: Array[String] = [hint, "Touche une dalle cernée de bleu." if count > 0 else "Aucune cible possible d'ici."]
 	return _entry("%s : choisis une dalle" % CombatCommand.label(skill), lines)
 
@@ -92,13 +96,23 @@ static func _direct_effects(s: CombatState, p: Preview) -> Array[String]:
 	for event: Dictionary in p.events:
 		match event["type"]:
 			&"ground":
-				if event["kind"] == CombatState.STEAM:
+				if event["kind"] == &"":
+					lines.append("Vapeur dissipée en %s." % IsoGrid.cell_name(event["cell"]))
+				elif event["kind"] == CombatState.STEAM:
 					lines.append("Feu + eau : la vapeur coupe la vue.")
 				else:
 					lines.append("%s en %s." % ["Feu posé" if event["kind"] == CombatState.FIRE else "Eau posée", IsoGrid.cell_name(event["cell"])])
 			&"damage":
 				var u: UnitState = s.unit(event["unit"])
 				lines.append("%s : %d → %d PV." % [u.display_name(), u.hp, event["hp"]])
+			&"push":
+				var moved: UnitState = s.unit(event["unit"])
+				if moved != null:
+					lines.append("%s arrive en %s." % [moved.display_name(), IsoGrid.cell_name(event["cell"])])
+			&"impact":
+				var hit: UnitState = s.unit(event["unit"])
+				if hit != null:
+					lines.append("Collision sur %s : %d." % [hit.display_name(), int(event["amount"])])
 	if lines.is_empty() and p.command.skill in CombatCommand.SPELLS:
 		lines.append("Aucun effet au sol : l'élément est déjà là.")
 	return lines
@@ -138,8 +152,14 @@ static func _bonus_text(s: CombatState) -> String:
 		parts.append("Braise +%d" % s.bonus_of("ember_damage"))
 	if s.bonus_of("wave_range") > 0:
 		parts.append("Onde +%d portée" % s.bonus_of("wave_range"))
-	if s.bonus_of("staff_damage") > 0:
-		parts.append("Bâton +%d" % s.bonus_of("staff_damage"))
+	if s.bonus_of("gust_range") > 0:
+		parts.append("Rafale +%d portée" % s.bonus_of("gust_range"))
+	if s.bonus_of("hook_damage") > 0:
+		parts.append("Grappin +%d" % s.bonus_of("hook_damage"))
+	if s.bonus_of("staff_focus") + s.bonus_of("staff_damage") > 0:
+		parts.append("Premier Bâton +%d" % (s.bonus_of("staff_focus") + s.bonus_of("staff_damage")))
+	if s.bonus_of("room_shield") > 0:
+		parts.append("Garde de salle")
 	return "Bonus : %s." % ", ".join(parts) if not parts.is_empty() else ""
 
 
@@ -209,5 +229,8 @@ static func recap(events: Array[Dictionary], before: CombatState) -> String:
 			&"damage":
 				if event["unit"] == CombatState.HERO_ID:
 					lost += int(event["amount"])
+	for event: Dictionary in events:
+		if event.get("type") == &"wave_wait":
+			parts.append("La vague attend une case libre")
 	var tail: String = "Aucun dégât reçu." if lost == 0 else "Tu perds %d PV." % lost
 	return "%s. %s" % [", ".join(parts), tail] if not parts.is_empty() else tail

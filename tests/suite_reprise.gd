@@ -53,9 +53,9 @@ func test_reprise_apres_phase_ennemie() -> void:
 	var session: Session = fresh_session("phase")
 	session.end_turn()
 	var other: Session = _reload(session)
-	equal(other.state.hero().hp, 14, "dégâts appliqués une fois")
+	equal(other.state.hero().hp, 15, "dégâts appliqués une fois")
 	equal(other.state.turn, 2, "tour suivant")
-	equal(_reload(other).state.hero().hp, 14, "deuxième reprise : rien n'est rejoué")
+	equal(_reload(other).state.hero().hp, 15, "deuxième reprise : rien n'est rejoué")
 
 
 func test_fichier_principal_invalide() -> void:
@@ -116,7 +116,7 @@ func test_donnees_incoherentes_refusees() -> void:
 func test_version_inconnue_refusee() -> void:
 	var session: Session = fresh_session("version")
 	var body: String = FileAccess.get_file_as_string(session.store.main_path())
-	_corrupt(session.store.main_path(), body.replace("\"version\": 3", "\"version\": 4"))
+	_corrupt(session.store.main_path(), body.replace("\"version\": 4", "\"version\": 5"))
 	equal(session.store.read()["status"], SaveStore.BROKEN, "version future non interprétée")
 
 

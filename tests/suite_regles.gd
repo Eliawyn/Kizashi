@@ -6,7 +6,7 @@ func test_etat_initial() -> void:
 	equal(s.hero().cell, at("D8"), "héroïne")
 	equal(s.hero().hp, 18, "PV héroïne")
 	equal(s.unit(1).cell, at("D2"), "Bec")
-	equal(s.unit(1).hp, 6, "PV Bec")
+	equal(s.unit(1).hp, 7, "PV Bec")
 	equal(s.terrain, {at("D5"): CombatState.FIRE}, "sol ardent")
 	equal(s.ap, 3, "PA")
 	for name: String in ["B3", "C4", "E6", "F7"]:
@@ -53,7 +53,7 @@ func test_baton() -> void:
 	check(reason(s, &"baton", "C8").begins_with("Aucun ennemi"), "case vide")
 	check(act(s, &"baton", "D7"), "premier coup")
 	check(act(s, &"baton", "D7"), "second coup : le bâton se répète")
-	equal(s.unit(1).hp, 4, "2 + 2 dégâts")
+	equal(s.unit(1).hp, 6, "2 + 2 dégâts")
 	equal(s.ap, 1, "1 PA par coup")
 
 
@@ -63,9 +63,9 @@ func test_resistances_et_minimum_zero() -> void:
 	bell.res_phys = 1
 	bell.res_mag = 5
 	act(s, &"baton", "D7")
-	equal(bell.hp, 7, "physique 2 - 1")
+	equal(bell.hp, 9, "physique 2 - 1")
 	act(s, &"braise", "D7")
-	equal(bell.hp, 7, "magique 4 - 5 ne soigne pas")
+	equal(bell.hp, 9, "magique 4 - 5 ne soigne pas")
 	s.hero().res_phys = 2
 	finish(s)
 	equal(s.hero().hp, 17, "charge 3 - 2")
@@ -73,7 +73,7 @@ func test_resistances_et_minimum_zero() -> void:
 
 func test_sorts_portee_ligne_et_cible() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
-	check(reason(s, &"onde", "D4").begins_with("Hors de portée"), "Onde limitée à 3")
+	check(reason(s, &"onde", "D3").begins_with("Hors de portée"), "Onde limitée à 4")
 	check(reason(s, &"braise", "E7").contains("ligne droite"), "diagonale refusée")
 	check(reason(s, &"braise", "D8").contains("se cibler"), "autociblage")
 	s.hero().cell = at("D7")
@@ -85,7 +85,7 @@ func test_sorts_portee_ligne_et_cible() -> void:
 
 func test_toutes_les_cases_valides() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
-	equal(Rules.valid_cells(s, &"onde").size(), 10, "Onde : 3 nord, 1 sud, 3 est, 3 ouest")
+	equal(Rules.valid_cells(s, &"onde").size(), 11, "Onde : 4 nord, 1 sud, 3 est, 3 ouest")
 	equal(Rules.valid_cells(s, &"braise").size(), 13, "Braise : 6 nord, 1 sud, 3 est, 3 ouest")
 
 
@@ -128,7 +128,7 @@ func test_reaction_sous_une_unite() -> void:
 	var bell: UnitState = add_enemy(s, 1, &"cloche", "D6")
 	s.terrain[at("D6")] = CombatState.WATER
 	act(s, &"braise", "D6")
-	equal(bell.hp, 4, "dégâts directs une seule fois")
+	equal(bell.hp, 6, "dégâts directs une seule fois")
 	equal(s.terrain[at("D6")], CombatState.STEAM, "vapeur sous l'unité")
 	var plain: CombatState = empty_state("D8")
 	add_enemy(plain, 1, &"cloche", "D6")
@@ -171,7 +171,7 @@ func test_ordre_braise_puis_onde_a_4_pa() -> void:
 	check(act(s, &"braise", "D2"), "Braise")
 	check(act(s, &"onde", "D5"), "Onde")
 	finish(s)
-	equal(s.unit(1).hp, 2, "PV du Bec")
+	equal(s.unit(1).hp, 3, "PV du Bec")
 	equal(s.hero().hp, 18, "PV héroïne")
 	var inverse: CombatState = Scenarios.build(Scenarios.LEARNING, 4)
 	act(inverse, &"onde", "D5")

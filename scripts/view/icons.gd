@@ -68,6 +68,12 @@ static func draw(c: CanvasItem, kind: StringName, at: Vector2, r: float, color: 
 			c.draw_line(at + Vector2(-0.9, 0) * r, at + Vector2(0.9, 0) * r, color, w * 1.4, true)
 		&"bouclier":
 			_solid(c, PackedVector2Array([at + Vector2(0, -0.9) * r, at + Vector2(0.75, -0.45) * r, at + Vector2(0.55, 0.55) * r, at + Vector2(0, 0.9) * r, at + Vector2(-0.55, 0.55) * r, at + Vector2(-0.75, -0.45) * r]), color)
+		&"anneau":
+			c.draw_circle(at, r * 0.78, color, false, w, true)
+			c.draw_circle(at, r * 0.28, color, true, -1.0, true)
+		&"eventail":
+			c.draw_line(at + Vector2(-0.85, 0) * r, at + Vector2(0.85, 0) * r, color, w * 1.3, true)
+			c.draw_circle(at, r * 0.22, color, true, -1.0, true)
 		&"scelle":
 			c.draw_rect(Rect2(at - Vector2(0.7, 0.15) * r, Vector2(1.4, 1.05) * r), color, false, w)
 			c.draw_arc(at + Vector2(0, -0.15) * r, r * 0.42, PI, TAU, 12, color, w, true)

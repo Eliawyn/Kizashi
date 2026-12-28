@@ -78,28 +78,39 @@ static func note_victory(meta: MetaState, families: Array[StringName]) -> Array[
 	return gained
 
 
-static func node_cost(_id: String) -> int:
-	return regles.node_cost
+static func node_cost(id: String) -> int:
+	var Talents = load("res://scripts/core/talents.gd")
+	if id in MetaState.NODES:
+		return regles.node_cost
+	return Talents.cost_of(id, 1)
 
 
 static func can_unlock(meta: MetaState, id: String) -> bool:
-	return id in MetaState.NODES and not meta.has_node(id) and meta.points >= node_cost(id)
+	var Talents = load("res://scripts/core/talents.gd")
+	if id == MetaState.NODE_COMMON:
+		id = "V1"
+	elif id == MetaState.NODE_PERSONAL:
+		id = "I2"
+	return Talents.can_buy(meta, id)
 
 
 static func unlock(meta: MetaState, id: String) -> bool:
-	if not can_unlock(meta, id):
-		return false
-	meta.points -= node_cost(id)
-	meta.nodes.append(id)
-	return true
+	var Talents = load("res://scripts/core/talents.gd")
+	if id == MetaState.NODE_COMMON:
+		id = "V1"
+	elif id == MetaState.NODE_PERSONAL:
+		id = "I2"
+	return Talents.buy(meta, id)
 
 
 static func tree_hp(meta: MetaState) -> int:
-	return regles.node_hero_hp if meta.has_node(MetaState.NODE_COMMON) else 0
+	var Talents = load("res://scripts/core/talents.gd")
+	return Talents.hero_hp_bonus(meta)
 
 
 static func tree_wave(meta: MetaState) -> int:
-	return regles.node_wave_range if meta.has_node(MetaState.NODE_PERSONAL) else 0
+	var Talents = load("res://scripts/core/talents.gd")
+	return 1 if Talents.equipped(meta, "I2") > 0 else 0
 
 
 ## Donjons dont le bonus de sortie a déjà été pris. Le Seuil n'en fait pas partie.

@@ -17,22 +17,34 @@ func show_choice(run: RunState) -> void:
 	var place: String = Dungeons.TITLES[run.place()]
 	note("Jusqu'à la fin du %s." % place if room else "Jusqu'à la fin de la run.")
 	if room:
-		_offer("ember_damage", "Braise", "Dégâts %d → %d" % [
-			regles.ember_damage, regles.ember_damage + regles.bonus_ember_damage],
-			"shared/spell_braise.png")
-		var wave_now: int = regles.wave_range + run.tree_wave
-		_offer("wave_range", "Onde", "Portée %d → %d" % [
-			wave_now, wave_now + regles.bonus_wave_range],
-			"shared/spell_onde.png")
+		if &"braise" in run.spells:
+			_offer("ember_damage", "Braise", "Dégâts %d → %d" % [
+				regles.ember_damage, regles.ember_damage + regles.bonus_ember_damage],
+				"shared/spell_braise.png")
+		if &"onde" in run.spells:
+			var wave_now: int = regles.wave_range + run.tree_wave
+			_offer("wave_range", "Onde", "Portée %d → %d" % [
+				wave_now, wave_now + regles.bonus_wave_range],
+				"shared/spell_onde.png")
+		if &"rafale" in run.spells:
+			_offer("gust_range", "Rafale", "Portée %d → %d" % [
+				regles.gust_range, regles.gust_range + regles.bonus_gust_range],
+				"shared/spell_rafale.png")
+		if &"grappin" in run.spells:
+			_offer("hook_damage", "Grappin", "Dégâts %d → %d" % [
+				regles.hook_damage, regles.hook_damage + regles.bonus_hook_damage],
+				"shared/spell_grappin.png")
 		_cast_preview()
 	else:
 		_offer("hero_hp", "Souffle", "PV maximum %d → %d, soin de %d" % [
 			run.hp_max(), run.hp_max() + regles.bonus_hero_hp, regles.bonus_heal], "")
-		var staff: int = regles.staff_damage
-		for b: Dictionary in run.bonuses:
-			if b["key"] == "staff_damage":
-				staff += regles.bonus_staff_damage
-		_offer("staff_damage", "Bâton", "Dégâts %d → %d" % [staff, staff + regles.bonus_staff_damage], "")
+		var focused: bool = run.bonuses.any(func(b: Dictionary) -> bool: return b["key"] in ["staff_focus", "staff_damage"])
+		if focused:
+			_offer("room_shield", "Garde", "+1 bouclier au début de chaque salle, jusqu'au premier tour ennemi", "")
+		else:
+			_offer("staff_focus", "Bâton", "Premier coup du tour : %d → %d" % [
+				regles.staff_damage, regles.staff_damage + regles.bonus_staff_damage],
+				"shared/spell_baton.png")
 	show()
 
 

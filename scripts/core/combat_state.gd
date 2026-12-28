@@ -15,7 +15,12 @@ const STEAM: StringName = &"vapeur"
 
 const HERO_ID: int = 0
 const GUARDIAN: StringName = &"gardien"
-const BONUSES: Array[String] = ["ember_damage", "wave_range", "staff_damage"]
+const BONUSES: Array[String] = ["ember_damage", "wave_range", "staff_damage", "staff_focus",
+	"gust_range", "hook_damage", "room_shield", "wave_push", "hook_range", "hook_pull",
+	"gust_push", "impact_bonus", "splash_bonus", "fracture", "s1", "s5",
+	"v2", "v4", "p1", "p2", "p3", "p4", "p5", "m1", "m2", "m3", "m4", "m5",
+	"s2", "s3", "s4", "s6"]
+const DEFAULT_SPELLS: Array[StringName] = [&"braise", &"onde"]
 
 var scenario: StringName = &""
 var phase: StringName = PLAYER
@@ -23,6 +28,12 @@ var turn: int = 1
 var ap: int = 3
 var ap_max: int = 3
 var used_spells: Array[StringName] = []
+## Deux sorts équipés. Pas et Bâton restent toujours disponibles.
+var spells: Array[StringName] = [&"braise", &"onde"]
+## Le bonus de Bâton ne vaut que pour le premier coup du tour.
+var staff_used: bool = false
+## Bouclier de salle encore actif pendant le premier tour ennemi.
+var room_shield: bool = false
 var units: Array[UnitState] = []
 ## Vector2i -> StringName. Une case porte au plus un élément.
 var terrain: Dictionary = {}
@@ -42,6 +53,19 @@ var objective_id: int = -1
 var rng_state: int = 0
 ## Incrémenté à chaque changement réel : une commande préparée avant est périmée.
 var revision: int = 0
+## Compteurs de talents et de tour. Clés courtes, valeurs entières.
+var flags: Dictionary = {}
+## Graine locale du placement, affectation initiale, vague en attente.
+var spawn_seed: int = 0
+var spawn_assign: Dictionary = {}
+var wave_waiting: bool = false
+var wave_waits: int = 0
+var pending_cells: Array[Vector2i] = []
+var visit: int = 0
+## Graine de run utilisée pour dériver les placements. Isolée des récompenses.
+var place_seed: int = 0
+## Dernier rapport de tirage, pour le mode test. Non requis à la reprise.
+var spawn_report: Dictionary = {}
 
 
 func clone() -> CombatState:
@@ -52,6 +76,9 @@ func clone() -> CombatState:
 	copy.ap = ap
 	copy.ap_max = ap_max
 	copy.used_spells = used_spells.duplicate()
+	copy.spells = spells.duplicate()
+	copy.staff_used = staff_used
+	copy.room_shield = room_shield
 	for u: UnitState in units:
 		copy.units.append(u.clone())
 	copy.terrain = terrain.duplicate(true)
@@ -63,6 +90,15 @@ func clone() -> CombatState:
 	copy.objective_id = objective_id
 	copy.rng_state = rng_state
 	copy.revision = revision
+	copy.flags = flags.duplicate()
+	copy.spawn_seed = spawn_seed
+	copy.spawn_assign = spawn_assign.duplicate()
+	copy.wave_waiting = wave_waiting
+	copy.wave_waits = wave_waits
+	copy.pending_cells = pending_cells.duplicate()
+	copy.visit = visit
+	copy.place_seed = place_seed
+	copy.spawn_report = spawn_report.duplicate(true)
 	return copy
 
 
@@ -118,6 +154,23 @@ func bonus_of(key: String) -> int:
 	return int(bonus.get(key, 0))
 
 
+func flag(key: String) -> int:
+	return int(flags.get(key, 0))
+
+
+func set_flag(key: String, value: int) -> void:
+	if value == 0:
+		flags.erase(key)
+	else:
+		flags[key] = value
+
+
+func reset_turn_flags() -> void:
+	for key: String in ["m1_cells", "m3", "m4_ap", "m4", "p2", "p3", "p5_turn", "s3_id", "s4", "fracture_used"]:
+		flags.erase(key)
+	bonus.erase("fracture_used")
+
+
 ## Nom court, avec la case quand plusieurs ennemis portent le même.
 func short_name(id: int) -> String:
 	var named: UnitState = unit(id)
@@ -141,9 +194,12 @@ func to_dict() -> Dictionary:
 	var unit_list: Array[Dictionary] = []
 	for u: UnitState in units:
 		unit_list.append(u.to_dict())
-	var spells: Array[String] = []
+	var spells_used: Array[String] = []
 	for s: StringName in used_spells:
-		spells.append(String(s))
+		spells_used.append(String(s))
+	var equipped: Array[String] = []
+	for s: StringName in spells:
+		equipped.append(String(s))
 	var ground: Array[Dictionary] = []
 	for cell: Vector2i in _sorted_cells(terrain):
 		ground.append({"cell": [cell.x, cell.y], "kind": String(terrain[cell])})
@@ -171,10 +227,21 @@ func to_dict() -> Dictionary:
 	return {
 		"bonus": extra, "waves": coming, "waves_total": waves_total,
 		"scenario": String(scenario), "phase": String(phase), "turn": turn,
-		"ap": ap, "ap_max": ap_max, "used_spells": spells, "units": unit_list,
+		"ap": ap, "ap_max": ap_max, "used_spells": spells_used, "spells": equipped,
+		"staff_used": staff_used, "room_shield": room_shield, "units": unit_list,
 		"terrain": ground, "obstacles": blocks, "knowledge": known,
 		"objective_id": objective_id, "rng_state": str(rng_state), "revision": revision,
+		"flags": flags.duplicate(), "spawn_seed": str(spawn_seed), "spawn_assign": spawn_assign.duplicate(),
+		"wave_waiting": wave_waiting, "wave_waits": wave_waits, "visit": visit,
+		"pending_cells": _pending_list(), "place_seed": str(place_seed),
 	}
+
+
+func _pending_list() -> Array:
+	var list: Array = []
+	for cell: Vector2i in pending_cells:
+		list.append([cell.x, cell.y])
+	return list
 
 
 ## Empreinte stable, pour comparer deux états dans les tests et à la résolution.
@@ -221,9 +288,23 @@ static func from_dict(data: Dictionary) -> CombatState:
 	if s.turn < 1 or s.ap_max < 1 or s.ap < 0 or s.ap > s.ap_max or s.revision < 0:
 		return null
 	for spell: Variant in data["used_spells"]:
-		if not spell is String or not str(spell) in ["braise", "onde"]:
+		if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin"]:
 			return null
 		s.used_spells.append(StringName(str(spell)))
+	if data.has("spells"):
+		if not data["spells"] is Array or (data["spells"] as Array).size() < 2 \
+				or (data["spells"] as Array).size() > 3:
+			return null
+		s.spells.clear()
+		for spell: Variant in data["spells"]:
+			if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin"] \
+					or StringName(str(spell)) in s.spells:
+				return null
+			s.spells.append(StringName(str(spell)))
+	if data.get("staff_used") is bool:
+		s.staff_used = data["staff_used"]
+	if data.get("room_shield") is bool:
+		s.room_shield = data["room_shield"]
 	for entry: Variant in data["obstacles"]:
 		var cell: Vector2i = _read_cell(entry)
 		if cell == IsoGrid.INVALID or s.obstacles.has(cell):
@@ -257,6 +338,28 @@ static func from_dict(data: Dictionary) -> CombatState:
 	s.waves_total = int(data["waves_total"])
 	if not _read_units(s, data["units"]) or not _read_waves(s, data["waves"]):
 		return null
+	if data.get("flags") is Dictionary:
+		for key: Variant in data["flags"]:
+			if is_whole(data["flags"][key]):
+				s.flags[str(key)] = int(data["flags"][key])
+	if data.get("spawn_seed") is String:
+		s.spawn_seed = str(data["spawn_seed"]).to_int()
+	if data.get("spawn_assign") is Dictionary:
+		s.spawn_assign = (data["spawn_assign"] as Dictionary).duplicate()
+	if data.get("wave_waiting") is bool:
+		s.wave_waiting = data["wave_waiting"]
+	if is_whole(data.get("wave_waits", 0)):
+		s.wave_waits = int(data.get("wave_waits", 0))
+	if is_whole(data.get("visit", 0)):
+		s.visit = int(data.get("visit", 0))
+	if data.get("place_seed") is String:
+		s.place_seed = str(data["place_seed"]).to_int()
+	elif is_whole(data.get("place_seed", 0)):
+		s.place_seed = int(data.get("place_seed", 0))
+	if data.get("pending_cells") is Array:
+		for raw: Variant in data["pending_cells"]:
+			if raw is Array and (raw as Array).size() == 2:
+				s.pending_cells.append(Vector2i(int(raw[0]), int(raw[1])))
 	return s
 
 
@@ -306,7 +409,7 @@ static func _read_units(s: CombatState, list: Array) -> bool:
 		u.res_mag = int(d["res_mag"])
 		u.shield = int(d["shield"])
 		u.shield_from = int(d["shield_from"])
-		if u.shield < 0 or (u.shield > 0) != (u.shield_from >= 0):
+		if u.shield < 0 or (u.shield > 0) != (u.shield_from >= 0 or u.shield_from == -2):
 			return false
 		if d.get("mark") != null and d["mark"] is Array and (d["mark"] as Array).size() == 2 \
 				and is_whole(d["mark"][0]) and is_whole(d["mark"][1]):
@@ -315,6 +418,37 @@ static func _read_units(s: CombatState, list: Array) -> bool:
 			return false
 		if u.mark != IsoGrid.INVALID and not IsoGrid.in_grid(u.mark):
 			return false
+		if d.has("mark_kind"):
+			u.mark_kind = StringName(str(d["mark_kind"]))
+		if d.get("mark_cells") is Array:
+			for raw: Variant in d["mark_cells"]:
+				if not raw is Array or (raw as Array).size() != 2 or not is_whole(raw[0]) or not is_whole(raw[1]):
+					return false
+				var marked: Vector2i = Vector2i(int(raw[0]), int(raw[1]))
+				if not IsoGrid.in_grid(marked):
+					return false
+				u.mark_cells.append(marked)
+		if CombatState.is_whole(d.get("delay", 0)):
+			u.delay = int(d.get("delay", 0))
+		if CombatState.is_whole(d.get("pattern", 0)):
+			u.pattern = int(d.get("pattern", 0))
+		if CombatState.is_whole(d.get("mp", 0)):
+			u.mp = int(d.get("mp", 0))
+		if CombatState.is_whole(d.get("mp_max", 0)):
+			u.mp_max = int(d.get("mp_max", 0))
+		if d.get("cooldown") is Dictionary:
+			u.cooldown = (d["cooldown"] as Dictionary).duplicate()
+		if CombatState.is_whole(d.get("burn", 0)):
+			u.burn = int(d.get("burn", 0))
+		if d.get("charge_from") is Array and (d["charge_from"] as Array).size() == 2:
+			u.charge_from = Vector2i(int(d["charge_from"][0]), int(d["charge_from"][1]))
+		if d.get("extra_cells") is Array:
+			for raw: Variant in d["extra_cells"]:
+				if raw is Array and (raw as Array).size() == 2:
+					u.extra_cells.append(Vector2i(int(raw[0]), int(raw[1])))
+		if d.get("prev_cell") is Array and (d["prev_cell"] as Array).size() == 2 \
+				and is_whole(d["prev_cell"][0]) and is_whole(d["prev_cell"][1]):
+			u.prev_cell = Vector2i(int(d["prev_cell"][0]), int(d["prev_cell"][1]))
 		if not u.kind in UnitState.KINDS or not u.team in [UnitState.TEAM_HERO, UnitState.TEAM_ENEMY]:
 			return false
 		if u.hp < 0 or u.hp > u.hp_max or s.unit(u.id) != null or s.unit_at(cell) != null:

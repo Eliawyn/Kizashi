@@ -35,9 +35,9 @@ func test_niveau_1_type_seulement() -> void:
 func test_niveau_2_complet() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
 	var view: Dictionary = Intent.present_all(Planner.forecast(s), s)[1]
-	equal(view["short"], "Tir 4", "type et chiffre")
-	equal(view["danger"], [at("D3"), at("D4"), at("D5"), at("D6"), at("D7"), at("D8")] as Array[Vector2i],
-		"D3 à D8 hachurés")
+	equal(view["short"], "Tir 3", "type et chiffre")
+	equal(view["danger"], [at("D4"), at("D5"), at("D6"), at("D7"), at("D8")] as Array[Vector2i],
+		"D4 à D8 hachurés")
 	check(view["long"].contains("Héroïne en D8"), "cible")
 
 
@@ -55,7 +55,7 @@ func test_changements_et_sons_masques() -> void:
 		elif level == 1:
 			equal(lines, ["Bec : Tir → Pas"] as Array[String], "type seul")
 		else:
-			equal(lines, ["Bec : Tir 4 → Pas D3"] as Array[String], "détail")
+			equal(lines, ["Bec : Tir 3 → Pas D3"] as Array[String], "détail")
 
 
 func test_homonymes_distingues_par_leur_case() -> void:

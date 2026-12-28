@@ -24,7 +24,7 @@ func test_sceaux_et_invulnerabilite() -> void:
 	equal(s.current_wave(), 1, "vague 1")
 	var events: Array[Dictionary] = []
 	Rules.hurt(s, s.unit(9), 4, false, events)
-	equal(s.unit(9).hp, 12, "aucun dégât")
+	equal(s.unit(9).hp, 16, "aucun dégât")
 	equal(Intent.present(Planner.forecast(s).action_of(9), 0)["short"], "Scellé", "sceau visible au niveau 0")
 	equal(reason(s, CombatCommand.STAFF, "D1"), "Le bâton frappe une case adjacente.", "hors de portée, pas le sceau")
 	s.hero().cell = at("D2")

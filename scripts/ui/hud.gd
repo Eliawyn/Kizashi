@@ -107,12 +107,7 @@ func _build_bottom() -> void:
 	_actions = HBoxContainer.new()
 	_actions.add_theme_constant_override("separation", 6)
 	_bottom.add_child(_actions)
-	for skill: StringName in CombatCommand.ALL:
-		var b: InkButton = InkButton.make(CombatCommand.label(skill), InkButton.CARD, Vector2(44, 64), skill)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(skill_pressed.emit.bind(skill))
-		skill_buttons[skill] = b
-		_actions.add_child(b)
+	set_skills(CombatCommand.ALL)
 	end_button = InkButton.make("Fin du tour", InkButton.BRUSH, Vector2(98, 64), &"fin")
 	end_button.font_size = 18
 	end_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -128,6 +123,26 @@ func _build_bottom() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(b)
 	confirm_button.size_flags_stretch_ratio = 1.5
+
+
+## Pas, Bâton, puis les deux sorts équipés. L'ordre reste celui de la barre.
+func set_skills(spells: Array[StringName]) -> void:
+	for skill: StringName in skill_buttons:
+		skill_buttons[skill].queue_free()
+	skill_buttons.clear()
+	var shown: Array[StringName] = [CombatCommand.MOVE, CombatCommand.STAFF]
+	for spell: StringName in spells:
+		if spell in CombatCommand.SPELLS and not spell in shown:
+			shown.append(spell)
+	var insert_at: int = 0
+	for skill: StringName in shown:
+		var b: InkButton = InkButton.make(CombatCommand.label(skill), InkButton.CARD, Vector2(44, 64), skill)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(skill_pressed.emit.bind(skill))
+		skill_buttons[skill] = b
+		_actions.add_child(b)
+		_actions.move_child(b, insert_at)
+		insert_at += 1
 
 
 func _button(caption: String, style: StringName, min_size: Vector2, target: Signal) -> InkButton:

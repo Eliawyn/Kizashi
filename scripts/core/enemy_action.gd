@@ -12,6 +12,11 @@ const MARK: StringName = &"marque"
 const SLAM: StringName = &"abat"
 const SHIELD: StringName = &"bouclier"
 const CROSS: StringName = &"croix"
+const RING: StringName = &"anneau"
+const FAN: StringName = &"eventail"
+const FISSURE: StringName = &"fissure"
+const HEAVY: StringName = &"lourd"
+const INCENSE: StringName = &"encens"
 const SEALED: StringName = &"scelle"
 
 var unit_id: int = 0
@@ -30,12 +35,16 @@ var line: Array[Vector2i] = []
 var push_to: Vector2i = Vector2i(-1, -1)
 ## Cases que cette action va marquer pour l'activation suivante.
 var aimed: Array[Vector2i] = []
+## Trajet d'un pas composé, case d'arrivée comprise.
+var path: Array[Vector2i] = []
+## Vrai si cette action consomme le délai de l'action spéciale.
+var delayed: bool = false
 
 
 func is_threat() -> bool:
-	return type in [SHOT, CHARGE, STRIKE, PUSH, SLAM, CROSS]
+	return type in [SHOT, CHARGE, STRIKE, PUSH, SLAM, CROSS, RING, FAN, FISSURE, HEAVY, INCENSE]
 
 
 ## Frappe annoncée à un tour précédent : son danger est déjà connu de tous.
 func is_posed() -> bool:
-	return type in [SLAM, CROSS]
+	return type in [SLAM, CROSS, RING, FAN, FISSURE, HEAVY]

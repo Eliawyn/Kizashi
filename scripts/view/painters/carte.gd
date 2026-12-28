@@ -25,6 +25,14 @@ func _stamp_id() -> String:
 			return "shared/spell_braise.png"
 		&"onde":
 			return "shared/spell_onde.png"
+		&"pas":
+			return "shared/spell_pas.png"
+		&"baton":
+			return "shared/spell_baton.png"
+		&"rafale":
+			return "shared/spell_rafale.png"
+		&"grappin":
+			return "shared/spell_grappin.png"
 	return ""
 
 
@@ -39,8 +47,9 @@ func _draw() -> void:
 			draw_texture_rect(tex, Art.fitted(tex, box), false)
 			return
 	var frame: PackedVector2Array = _frame(2.0)
-	var colors: Dictionary = {&"braise": Color("a93319"), &"onde": Color("17736f"), &"pas": Color("c3a878"), &"baton": Color("66704a")}
-	Ink.fill(self, frame, colors[motif])
+	var colors: Dictionary = {&"braise": Color("a93319"), &"onde": Color("17736f"), &"pas": Color("c3a878"),
+		&"baton": Color("66704a"), &"rafale": Color("1d4f86"), &"grappin": Color("5b2d73")}
+	Ink.fill(self, frame, colors.get(motif, Color("66704a")))
 	# Les scènes sont composées dans un carré de 64, puis cadrées sur la carte.
 	var k: float = maxf(box.size.x, box.size.y) / 64.0
 	var off: Vector2 = Vector2((box.size.x - 64.0 * k) * 0.5, box.size.y - 64.0 * k)

@@ -8,11 +8,11 @@ const EnemyAction := preload("res://scripts/core/enemy_action.gd")
 const Forecast := preload("res://scripts/core/forecast.gd")
 const Scenarios := preload("res://scripts/core/scenarios.gd")
 const IsoGrid := preload("res://scripts/core/iso_grid.gd")
+const Push := preload("res://scripts/core/push_resolver.gd")
 const Regles := preload("res://data/regles.gd")
 static var regles: Regles = load("res://data/regles.tres")
 
 
-## Prochain tour ennemi, simulé sur une copie : l'état reçu n'est jamais modifié.
 static func forecast(s: CombatState) -> Forecast:
 	var result: Forecast = Forecast.new()
 	result.state = s.clone()
@@ -21,7 +21,6 @@ static func forecast(s: CombatState) -> Forecast:
 	return result
 
 
-## Résout la phase ennemie dans l'ordre des identifiants puis ouvre le tour suivant.
 static func play_enemy_phase(s: CombatState, actions: Array[EnemyAction],
 		events: Array[Dictionary]) -> void:
 	var order: Array[int] = []
@@ -33,9 +32,11 @@ static func play_enemy_phase(s: CombatState, actions: Array[EnemyAction],
 		if actor == null:
 			continue
 		_expire_shields(s, id, events)
+		_begin_activation(s, actor)
 		var action: EnemyAction = decide(s, actor)
 		actions.append(action)
 		_apply(s, actor, action, events)
+		_end_activation(s, actor, events)
 		if Rules.settle(s, events):
 			return
 	for cell: Vector2i in s.terrain.keys():
@@ -44,10 +45,50 @@ static func play_enemy_phase(s: CombatState, actions: Array[EnemyAction],
 			events.append({"type": &"ground", "cell": cell, "kind": &""})
 	if s.minions().is_empty() and not s.waves.is_empty():
 		_spawn_wave(s, events)
+	if s.room_shield:
+		var hero: UnitState = s.hero()
+		if hero.shield_from == -2:
+			Rules.set_shield(hero, 0, -1, events)
+		s.room_shield = false
 	s.turn += 1
 	s.ap = s.ap_max
 	s.used_spells.clear()
+	s.staff_used = false
+	_expire_m4(s, events)
+	s.reset_turn_flags()
 	events.append({"type": &"turn", "turn": s.turn})
+
+
+static func _begin_activation(s: CombatState, actor: UnitState) -> void:
+	actor.mp = actor.mp_max
+	if actor.kind == &"lotus" and s.terrain.get(actor.cell) == CombatState.WATER:
+		actor.mp += 1
+	for key: Variant in actor.cooldown.keys():
+		if int(actor.cooldown[key]) > 0:
+			actor.cooldown[key] = int(actor.cooldown[key]) - 1
+
+
+static func _end_activation(s: CombatState, actor: UnitState, events: Array[Dictionary]) -> void:
+	if actor.burn > 0 and actor.hp > 0:
+		Rules.hurt(s, actor, actor.burn, false, events)
+		actor.burn = 0
+	pass
+
+
+static func _expire_m4(s: CombatState, events: Array[Dictionary]) -> void:
+	if s.flag("m4") == 0:
+		return
+	var hero: UnitState = s.hero()
+	if hero != null and hero.shield > 0:
+		Rules.set_shield(hero, maxi(0, hero.shield - 1), hero.shield_from, events)
+
+
+static func _ready(actor: UnitState, key: String) -> bool:
+	return int(actor.cooldown.get(key, 0)) <= 0
+
+
+static func _cool(actor: UnitState, key: String, turns: int) -> void:
+	actor.cooldown[key] = turns + 1
 
 
 static func _expire_shields(s: CombatState, source: int, events: Array[Dictionary]) -> void:
@@ -56,14 +97,15 @@ static func _expire_shields(s: CombatState, source: int, events: Array[Dictionar
 			Rules.set_shield(u, 0, source, events)
 
 
-## Fait entrer la vague suivante. Elle n'agira qu'au tour ennemi d'après.
 static func _spawn_wave(s: CombatState, events: Array[Dictionary]) -> void:
-	var wave: Dictionary = s.waves.pop_front()
-	for entry: Dictionary in wave["units"]:
-		var u: UnitState = Scenarios.make_unit(entry["id"], entry["kind"], Rules.free_cell_near(s, entry["cell"]))
-		s.units.append(u)
-		events.append({"type": &"spawn", "unit": u.id, "kind": u.kind, "cell": u.cell, "hp": u.hp,
-			"wave": s.waves_total - s.waves.size()})
+	var Spawn := load("res://scripts/core/spawn_rules.gd")
+	if not Spawn.place_wave(s, events):
+		s.wave_waiting = true
+		s.wave_waits += 1
+		events.append({"type": &"wave_wait", "cells": s.pending_cells.duplicate(), "waits": s.wave_waits})
+		return
+	s.wave_waiting = false
+	s.wave_waits = 0
 
 
 static func priority_target(s: CombatState) -> UnitState:
@@ -73,62 +115,386 @@ static func priority_target(s: CombatState) -> UnitState:
 
 static func decide(s: CombatState, actor: UnitState) -> EnemyAction:
 	var target: UnitState = priority_target(s)
+	if actor.kind == CombatState.GUARDIAN:
+		return _decide_guardian(s, actor, target)
+	if actor.mark != IsoGrid.INVALID and actor.kind == &"heron":
+		return _strike_zone(s, actor, _heron_strike_type(actor), _heron_strike_damage(actor))
+	if actor.charge_from != IsoGrid.INVALID and actor.kind == &"bec":
+		return _resolve_heavy(s, actor, target)
+	var best: EnemyAction = _base(actor, EnemyAction.WAIT)
+	var best_score: int = -9999
+	for dest: Vector2i in _reachable(s, actor):
+		var path: Array[Vector2i] = []
+		if dest != actor.cell:
+			var goals: Array[Vector2i] = [dest]
+			path = Rules.path_to(s, actor.cell, goals)
+		if dest != actor.cell and (path.is_empty() or path.size() > actor.mp):
+			continue
+		var from: Vector2i = actor.cell
+		actor.cell = dest
+		var action: EnemyAction = _best_action(s, actor, target, path)
+		actor.cell = from
+		action.from = from
+		var score: int = _score(s, actor, action, path.size())
+		if score > best_score or (score == best_score and _better_tie(action, best)):
+			best = action
+			best_score = score
+	return best
+
+
+static func _reachable(s: CombatState, actor: UnitState) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = [actor.cell]
+	if actor.mp <= 0:
+		return cells
+	var field: Dictionary = {actor.cell: 0}
+	var queue: Array[Vector2i] = [actor.cell]
+	var head: int = 0
+	while head < queue.size():
+		var cell: Vector2i = queue[head]
+		head += 1
+		if int(field[cell]) >= actor.mp:
+			continue
+		for dir: Vector2i in Rules.DIRECTIONS:
+			var next: Vector2i = cell + dir
+			if field.has(next) or not Rules.is_walkable(s, next):
+				continue
+			field[next] = int(field[cell]) + 1
+			queue.append(next)
+			cells.append(next)
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return IsoGrid.reading_index(a) < IsoGrid.reading_index(b))
+	return cells
+
+
+static func _best_action(s: CombatState, actor: UnitState, target: UnitState,
+		path: Array[Vector2i]) -> EnemyAction:
 	match actor.kind:
 		&"bec":
-			if IsoGrid.manhattan(actor.cell, target.cell) <= regles.beak_range \
-					and Rules.has_sight(s, actor.cell, target.cell):
-				return _attack(actor, target, EnemyAction.SHOT, regles.beak_damage)
+			return _act_bec(s, actor, target, path)
 		&"cloche":
-			if _can_charge(s, actor, target):
-				var charge: EnemyAction = _attack(actor, target, EnemyAction.CHARGE, regles.bell_damage)
-				charge.to = target.cell - (target.cell - actor.cell).sign()
-				return charge
+			return _act_bell(s, actor, target, path)
 		&"encensoir":
-			var ally: UnitState = _ally_to_heal(s, actor)
-			if ally != null:
-				var heal: EnemyAction = _towards(actor, ally, EnemyAction.HEAL)
-				heal.amount = mini(regles.censer_heal, ally.hp_max - ally.hp)
-				return heal
-			if IsoGrid.manhattan(actor.cell, target.cell) == 1:
-				return _attack(actor, target, EnemyAction.STRIKE, regles.censer_damage)
+			return _act_censer(s, actor, target, path)
 		&"crabe":
-			if IsoGrid.manhattan(actor.cell, target.cell) == 1:
-				var behind: Vector2i = target.cell + (target.cell - actor.cell)
-				var free: bool = Rules.is_walkable(s, behind)
-				var push: EnemyAction = _attack(actor, target, EnemyAction.PUSH,
-					regles.crab_damage + (0 if free else regles.crab_wall_damage))
-				if free:
-					push.push_to = behind
-				return push
+			return _act_crab(s, actor, target, path)
 		&"heron":
-			if actor.mark != IsoGrid.INVALID:
-				return _strike_zone(s, actor, EnemyAction.SLAM, regles.heron_damage)
-			if IsoGrid.manhattan(actor.cell, target.cell) <= regles.heron_range:
-				return _aim(actor, target, [target.cell])
+			return _act_heron(s, actor, target, path)
 		&"lotus":
-			var friend: UnitState = _ally_to_shield(s, actor)
-			if friend != null:
-				var cover: EnemyAction = _towards(actor, friend, EnemyAction.SHIELD)
-				cover.amount = regles.lotus_shield
-				return cover
-			if IsoGrid.manhattan(actor.cell, target.cell) == 1:
-				return _attack(actor, target, EnemyAction.STRIKE, regles.lotus_damage)
-		CombatState.GUARDIAN:
-			if s.is_sealed(actor):
-				return _base(actor, EnemyAction.SEALED)
-			var next: Array[Vector2i] = Rules.cross(target.cell, regles.guardian_arm)
-			if actor.mark == IsoGrid.INVALID:
-				return _aim(actor, target, next)
-			var cross: EnemyAction = _strike_zone(s, actor, EnemyAction.CROSS, regles.guardian_damage)
-			cross.aimed = next
-			return cross
-	return _advance(s, actor, target)
+			return _act_lotus(s, actor, target, path)
+	return _walk_only(actor, target, path)
+
+
+static func _act_bec(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	var dist: int = IsoGrid.manhattan(actor.cell, target.cell)
+	if dist <= regles.beak_range and Rules.has_sight(s, actor.cell, target.cell):
+		if _ready(actor, "heavy") and path.is_empty() and dist >= 4 and dist <= 5:
+			var aim: EnemyAction = _towards(actor, target, EnemyAction.MARK)
+			aim.amount = 1
+			aim.delayed = true
+			aim.line = Rules.cells_between(actor.cell, target.cell)
+			aim.line.append(target.cell)
+			aim.aimed = aim.line.duplicate()
+			aim.path = path
+			aim.to = actor.cell
+			return aim
+		var shot: EnemyAction = _attack(actor, target, EnemyAction.SHOT, regles.beak_damage)
+		shot.path = path
+		shot.to = actor.cell
+		return shot
+	return _walk_only(actor, target, path)
+
+
+static func _act_bell(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	if IsoGrid.manhattan(actor.cell, target.cell) == 1:
+		var strike: EnemyAction = _attack(actor, target, EnemyAction.STRIKE, regles.bell_damage)
+		strike.path = path
+		strike.to = actor.cell
+		return strike
+	if _ready(actor, "charge") and path.size() <= regles.bell_charge_walk and _can_charge(s, actor, target):
+		var charge: EnemyAction = _attack(actor, target, EnemyAction.CHARGE, regles.bell_damage)
+		charge.to = target.cell - (target.cell - actor.cell).sign()
+		charge.path = path
+		return charge
+	return _walk_only(actor, target, path)
+
+
+static func _act_censer(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	var ally: UnitState = _ally_to_heal(s, actor)
+	if ally != null:
+		var heal: EnemyAction = _towards(actor, ally, EnemyAction.HEAL)
+		heal.amount = mini(regles.censer_heal, ally.hp_max - ally.hp)
+		heal.path = path
+		heal.to = actor.cell
+		return heal
+	if IsoGrid.manhattan(actor.cell, target.cell) == 1:
+		var strike: EnemyAction = _attack(actor, target, EnemyAction.STRIKE, regles.censer_damage)
+		strike.path = path
+		strike.to = actor.cell
+		return strike
+	if _ready(actor, "incense") and IsoGrid.manhattan(actor.cell, target.cell) <= regles.censer_incense_range \
+			and Rules.has_sight(s, actor.cell, target.cell):
+		var bolt: EnemyAction = _attack(actor, target, EnemyAction.INCENSE, regles.censer_incense_damage)
+		bolt.path = path
+		bolt.to = actor.cell
+		return bolt
+	return _walk_only(actor, target, path)
+
+
+static func _act_crab(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	if IsoGrid.manhattan(actor.cell, target.cell) == 1:
+		var heavy: bool = _ready(actor, "heavy")
+		var push: EnemyAction = _attack(actor, target, EnemyAction.PUSH, regles.crab_damage)
+		push.amount = regles.crab_damage
+		push.path = path
+		push.to = actor.cell
+		push.push_to = target.cell + (target.cell - actor.cell).sign() * (regles.crab_heavy_push if heavy else regles.crab_push)
+		if heavy:
+			push.delayed = true
+		return push
+	return _walk_only(actor, target, path)
+
+
+static func _act_heron(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	if IsoGrid.manhattan(actor.cell, target.cell) <= regles.heron_range:
+		var kind: int = _heron_pattern(s, target.cell, actor)
+		var cells: Array[Vector2i] = [target.cell]
+		if kind == 1:
+			cells = Rules.fan(target.cell, _fan_horizontal(s, target.cell))
+		elif kind == 2:
+			cells = Rules.cross(target.cell, 1)
+		var aim: EnemyAction = _aim(actor, target, cells)
+		aim.path = path
+		aim.to = actor.cell
+		aim.amount = kind
+		return aim
+	return _walk_only(actor, target, path)
+
+
+static func _act_lotus(s: CombatState, actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	var friend: UnitState = _ally_to_shield(s, actor)
+	if friend != null:
+		var cover: EnemyAction = _towards(actor, friend, EnemyAction.SHIELD)
+		var strong: bool = _ready(actor, "strong")
+		cover.amount = regles.lotus_strong_shield if strong else regles.lotus_shield
+		cover.path = path
+		cover.to = actor.cell
+		if strong:
+			cover.delayed = true
+		return cover
+	if IsoGrid.manhattan(actor.cell, target.cell) <= regles.lotus_range \
+			and Rules.has_sight(s, actor.cell, target.cell):
+		var bolt: EnemyAction = _attack(actor, target, EnemyAction.INCENSE, regles.lotus_damage)
+		bolt.path = path
+		bolt.to = actor.cell
+		return bolt
+	return _walk_only(actor, target, path)
+
+
+static func _decide_guardian(s: CombatState, actor: UnitState, target: UnitState) -> EnemyAction:
+	if s.is_sealed(actor):
+		return _base(actor, EnemyAction.SEALED)
+	if actor.mark == IsoGrid.INVALID:
+		return _guardian_aim(s, actor, target)
+	var kind: StringName = actor.mark_kind
+	var value: int = regles.guardian_damage
+	var strike: StringName = EnemyAction.CROSS
+	if kind == &"ring":
+		value = regles.guardian_ring_damage
+		strike = EnemyAction.RING
+	elif kind == &"fissure":
+		value = regles.guardian_fissure_damage
+		strike = EnemyAction.FISSURE
+	var hit: EnemyAction = _strike_zone(s, actor, strike, value)
+	var next: EnemyAction = _guardian_aim(s, actor, target)
+	hit.aimed = next.aimed
+	hit.push_to = next.target_cell
+	hit.line = Rules.posed_zone(actor)
+	return hit
+
+
+static func _guardian_aim(s: CombatState, actor: UnitState, target: UnitState) -> EnemyAction:
+	var mode: int = actor.pattern % 3
+	var cells: Array[Vector2i] = Rules.cross(target.cell, regles.guardian_arm)
+	if mode == 1:
+		cells = Rules.ring(target.cell)
+	elif mode == 2:
+		cells = _fissure(target.cell, target.cell.x == actor.cell.x)
+	if mode == 0 and not _has_exit(s, target.cell, cells, 2):
+		cells = Rules.ring(target.cell)
+		mode = 1
+	var aim: EnemyAction = _aim(actor, target, cells)
+	aim.amount = mode
+	if actor.hp <= regles.guardian_phase_hp:
+		aim.line = _secondary(s, target.cell, cells)
+		var zone: Array[Vector2i] = cells.duplicate()
+		for extra: Vector2i in aim.line:
+			if not extra in zone:
+				zone.append(extra)
+		if not aim.line.is_empty() and not _has_exit(s, target.cell, zone, 3):
+			aim.line = []
+	return aim
+
+
+static func _fissure(center: Vector2i, column: bool) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if column:
+		for y: int in range(IsoGrid.ROWS):
+			cells.append(Vector2i(center.x, y))
+	else:
+		for x: int in range(IsoGrid.COLS):
+			cells.append(Vector2i(x, center.y))
+	return cells
+
+
+static func _secondary(s: CombatState, hero: Vector2i, primary: Array[Vector2i]) -> Array[Vector2i]:
+	for dir: Vector2i in Rules.DIRECTIONS:
+		var cell: Vector2i = hero + dir
+		if IsoGrid.in_grid(cell) and not cell in primary and Rules.is_walkable(s, cell):
+			return [cell]
+	return []
+
+
+static func _resolve_heavy(s: CombatState, actor: UnitState, target: UnitState) -> EnemyAction:
+	var shot: EnemyAction = _base(actor, EnemyAction.HEAVY)
+	shot.target_id = target.id
+	shot.target_name = target.display_name()
+	shot.target_cell = target.cell
+	shot.line = []
+	if actor.cell != actor.charge_from:
+		return shot
+	var dir: Vector2i = (target.cell - actor.cell).sign() if Rules.is_cardinal(actor.cell, target.cell) \
+		else Vector2i.ZERO
+	if dir == Vector2i.ZERO:
+		return shot
+	var cell: Vector2i = actor.cell + dir
+	while IsoGrid.in_grid(cell):
+		shot.line.append(cell)
+		if not Rules.has_sight(s, actor.cell, cell) and cell != actor.cell:
+			break
+		if s.unit_at(cell) != null or (s.obstacles.has(cell) and bool(s.obstacles[cell]["blocks_sight"])):
+			break
+		cell += dir
+	if target.cell in shot.line:
+		shot.amount = Rules.damage_after_resistance(target, regles.beak_heavy_damage, true)
+	return shot
+
+
+static func _score(s: CombatState, actor: UnitState, action: EnemyAction, walked: int) -> int:
+	var score: int = 0
+	match action.type:
+		EnemyAction.SHOT, EnemyAction.STRIKE, EnemyAction.CHARGE, EnemyAction.PUSH, \
+		EnemyAction.INCENSE, EnemyAction.HEAVY:
+			score += 40 + action.amount * 8
+		EnemyAction.HEAL, EnemyAction.SHIELD:
+			score += 36 + action.amount * 6
+		EnemyAction.MARK:
+			score += 72 if actor.kind == &"bec" else 30
+		EnemyAction.STEP:
+			score += 8
+		_:
+			score += 0
+	if actor.kind == &"bec":
+		var dist: int = IsoGrid.manhattan(action.to, priority_target(s).cell)
+		if dist >= 3 and dist <= 5:
+			score += 6
+		if dist <= 1:
+			score -= 8
+	if actor.kind == &"lotus" and s.terrain.get(action.to) == CombatState.WATER:
+		score += 4
+	if action.to == actor.prev_cell:
+		score -= 3
+	score -= walked
+	return score
+
+
+static func _better_tie(a: EnemyAction, b: EnemyAction) -> bool:
+	if a.path.size() != b.path.size():
+		return a.path.size() < b.path.size()
+	if a.to != b.to:
+		return a.to.x < b.to.x or (a.to.x == b.to.x and a.to.y < b.to.y)
+	return String(a.type) < String(b.type)
+
+
+static func _walk_only(actor: UnitState, target: UnitState, path: Array[Vector2i]) -> EnemyAction:
+	if path.is_empty():
+		var wait: EnemyAction = _base(actor, EnemyAction.WAIT)
+		wait.target_id = target.id
+		wait.target_cell = target.cell
+		return wait
+	var step: EnemyAction = _step_to(actor, target, path[path.size() - 1])
+	step.path = path
+	return step
+
+
+static func _heron_pattern(s: CombatState, center: Vector2i, actor: UnitState) -> int:
+	var exits: int = 0
+	for dir: Vector2i in Rules.DIRECTIONS:
+		if Rules.is_walkable(s, center + dir):
+			exits += 1
+	if exits <= 2 and _ready(actor, "cross"):
+		return 2
+	if exits <= 3:
+		return 1
+	var kind: int = actor.pattern % 3
+	if kind == 2 and not _ready(actor, "cross"):
+		return 0
+	return kind
+
+
+static func _threatened(s: CombatState, ally: UnitState) -> bool:
+	if ally.hp < ally.hp_max:
+		return true
+	var hero: UnitState = s.hero()
+	return hero != null and IsoGrid.manhattan(ally.cell, hero.cell) <= 3
+
+
+static func _fan_horizontal(s: CombatState, center: Vector2i) -> bool:
+	var horizontal: int = 0
+	var vertical: int = 0
+	for dir: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0)]:
+		if Rules.is_walkable(s, center + dir):
+			horizontal += 1
+	for dir: Vector2i in [Vector2i(0, 1), Vector2i(0, -1)]:
+		if Rules.is_walkable(s, center + dir):
+			vertical += 1
+	return horizontal >= vertical
+
+
+static func _has_exit(s: CombatState, start: Vector2i, zone: Array[Vector2i], steps: int) -> bool:
+	var seen: Dictionary = {start: 0}
+	var queue: Array[Vector2i] = [start]
+	var head: int = 0
+	while head < queue.size():
+		var cell: Vector2i = queue[head]
+		head += 1
+		if int(seen[cell]) >= steps:
+			continue
+		for dir: Vector2i in Rules.DIRECTIONS:
+			var next: Vector2i = cell + dir
+			if seen.has(next) or not Rules.is_walkable(s, next):
+				continue
+			seen[next] = int(seen[cell]) + 1
+			if not next in zone:
+				return true
+			queue.append(next)
+	return false
+
+
+static func _step_to(actor: UnitState, target: UnitState, cell: Vector2i) -> EnemyAction:
+	var action: EnemyAction = _base(actor, EnemyAction.STEP)
+	action.to = cell
+	action.path = [cell]
+	action.target_id = target.id
+	action.target_name = target.display_name()
+	action.target_cell = target.cell
+	return action
 
 
 static func _can_charge(s: CombatState, actor: UnitState, target: UnitState) -> bool:
 	if not Rules.is_cardinal(actor.cell, target.cell):
 		return false
-	if IsoGrid.manhattan(actor.cell, target.cell) > regles.bell_range:
+	var dist: int = IsoGrid.manhattan(actor.cell, target.cell)
+	if dist < 2 or dist > regles.bell_range:
 		return false
 	for cell: Vector2i in Rules.cells_between(actor.cell, target.cell):
 		if Rules.blocks_passage_line(s, cell):
@@ -150,11 +516,15 @@ static func _ally_to_heal(s: CombatState, actor: UnitState) -> UnitState:
 	return best
 
 
+static func _chebyshev(a: Vector2i, b: Vector2i) -> int:
+	return maxi(absi(a.x - b.x), absi(a.y - b.y))
+
+
 static func _ally_to_shield(s: CombatState, actor: UnitState) -> UnitState:
 	var best: UnitState = null
 	for ally: UnitState in s.enemies():
-		if ally.id != actor.id and IsoGrid.manhattan(actor.cell, ally.cell) <= regles.lotus_range \
-				and (best == null or ally.hp < best.hp):
+		if ally.id != actor.id and _chebyshev(actor.cell, ally.cell) <= regles.lotus_range \
+				and _threatened(s, ally) and (best == null or ally.hp < best.hp):
 			best = ally
 	return best
 
@@ -168,11 +538,27 @@ static func _aim(actor: UnitState, target: UnitState, cells: Array[Vector2i]) ->
 	return action
 
 
-## Frappe les cases déjà marquées, occupées ou non. `amount` est le dégât réel sur l'héroïne.
+static func _heron_strike_type(actor: UnitState) -> StringName:
+	if actor.mark_kind == &"fan":
+		return EnemyAction.FAN
+	if actor.mark_kind == &"cross":
+		return EnemyAction.CROSS
+	return EnemyAction.SLAM
+
+
+static func _heron_strike_damage(actor: UnitState) -> int:
+	if actor.mark_kind == &"slam" or actor.mark_kind == &"":
+		return regles.heron_damage
+	return regles.heron_fan_damage if actor.mark_kind == &"fan" else regles.heron_cross_damage
+
+
 static func _strike_zone(s: CombatState, actor: UnitState, type: StringName, value: int) -> EnemyAction:
 	var action: EnemyAction = _base(actor, type)
 	action.target_cell = actor.mark
 	action.line = Rules.posed_zone(actor)
+	for cell: Vector2i in actor.extra_cells:
+		if not cell in action.line:
+			action.line.append(cell)
 	var hero: UnitState = s.hero()
 	if hero.cell in action.line:
 		action.target_id = hero.id
@@ -181,31 +567,18 @@ static func _strike_zone(s: CombatState, actor: UnitState, type: StringName, val
 	return action
 
 
-## Une frappe de zone touche tout le camp de l'héroïne présent, jamais les autres ennemis.
 static func _hit_zone(s: CombatState, action: EnemyAction, value: int, events: Array[Dictionary]) -> void:
 	events.append({"type": &"zone", "unit": action.unit_id, "cells": action.line})
+	var actor: UnitState = s.unit(action.unit_id)
 	for u: UnitState in s.units.duplicate():
-		if u.team == UnitState.TEAM_HERO and u.hp > 0 and u.cell in action.line:
-			Rules.hurt(s, u, value, true, events)
-
-
-static func _advance(s: CombatState, actor: UnitState, target: UnitState) -> EnemyAction:
-	var goals: Array[Vector2i] = []
-	for dir: Vector2i in Rules.DIRECTIONS:
-		if Rules.is_walkable(s, target.cell + dir):
-			goals.append(target.cell + dir)
-	var action: EnemyAction = _base(actor, EnemyAction.WAIT)
-	if IsoGrid.manhattan(actor.cell, target.cell) == 1:
-		return action
-	var path: Array[Vector2i] = Rules.path_to(s, actor.cell, goals)
-	if path.is_empty():
-		return action
-	action.type = EnemyAction.STEP
-	action.to = path[0]
-	action.target_id = target.id
-	action.target_name = target.display_name()
-	action.target_cell = target.cell
-	return action
+		if u.team != UnitState.TEAM_HERO or u.hp <= 0 or not u.cell in action.line:
+			continue
+		var dealt: int = value
+		if actor != null and u.cell in actor.extra_cells and not u.cell in Rules.posed_zone(actor):
+			dealt = mini(dealt, regles.guardian_secondary_damage)
+		elif actor != null and u.cell in actor.extra_cells:
+			dealt = maxi(value, regles.guardian_secondary_damage)
+		Rules.hurt(s, u, dealt, true, events)
 
 
 static func _base(actor: UnitState, type: StringName) -> EnemyAction:
@@ -230,62 +603,133 @@ static func _towards(actor: UnitState, target: UnitState, type: StringName) -> E
 
 static func _attack(actor: UnitState, target: UnitState, type: StringName, value: int) -> EnemyAction:
 	var action: EnemyAction = _towards(actor, target, type)
-	action.amount = Rules.damage_after_resistance(target, value, true)
+	action.amount = Rules.damage_after_resistance(target, value, type != EnemyAction.INCENSE)
 	return action
 
 
 static func _apply(s: CombatState, actor: UnitState, action: EnemyAction,
 		events: Array[Dictionary]) -> void:
+	if not action.path.is_empty() and action.type != EnemyAction.CHARGE:
+		_move_actor(actor, action, events)
 	match action.type:
 		EnemyAction.STEP:
-			var path: Array[Vector2i] = [action.to]
-			events.append({"type": &"move", "unit": actor.id, "path": path, "charge": false})
-			actor.cell = action.to
+			pass
 		EnemyAction.SHOT:
-			events.append({"type": &"shot", "unit": actor.id, "from": action.from, "to": action.target_cell})
+			events.append({"type": &"shot", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
 			_hit(s, action, regles.beak_damage, events)
+		EnemyAction.HEAVY:
+			events.append({"type": &"shot", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
+			if action.amount > 0:
+				_hit(s, action, regles.beak_heavy_damage, events)
+			actor.charge_from = IsoGrid.INVALID
+			_cool(actor, "heavy", regles.beak_heavy_cooldown)
 		EnemyAction.CHARGE:
-			if action.to != action.from:
-				var run: Array[Vector2i] = Rules.cells_between(action.from, action.target_cell)
+			if not action.path.is_empty():
+				_move_actor(actor, action, events)
+			if action.to != actor.cell:
+				var run: Array[Vector2i] = Rules.cells_between(actor.cell, action.target_cell)
 				events.append({"type": &"move", "unit": actor.id, "path": run, "charge": true})
 				actor.cell = action.to
-			events.append({"type": &"strike", "unit": actor.id, "from": action.to, "to": action.target_cell})
+			events.append({"type": &"strike", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
 			_hit(s, action, regles.bell_damage, events)
+			var pushed: UnitState = s.unit(action.target_id)
+			if pushed != null and pushed.hp > 0:
+				Rules.apply_forced(s, pushed, (pushed.cell - actor.cell).sign(), 1, regles.push_collision, events)
+			_cool(actor, "charge", regles.bell_charge_cooldown)
 		EnemyAction.STRIKE:
-			events.append({"type": &"strike", "unit": actor.id, "from": action.to, "to": action.target_cell})
-			_hit(s, action, regles.lotus_damage if actor.kind == &"lotus" else regles.censer_damage, events)
+			events.append({"type": &"strike", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
+			var melee: int = regles.bell_damage if actor.kind == &"cloche" else (
+				regles.lotus_damage if actor.kind == &"lotus" else regles.censer_damage)
+			_hit(s, action, melee, events)
+		EnemyAction.INCENSE:
+			events.append({"type": &"shot", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
+			Rules.hurt(s, s.unit(action.target_id),
+				regles.lotus_damage if actor.kind == &"lotus" else regles.censer_incense_damage, false, events)
+			if actor.kind == &"encensoir":
+				_cool(actor, "incense", regles.censer_incense_cooldown)
 		EnemyAction.HEAL:
 			var ally: UnitState = s.unit(action.target_id)
-			ally.hp = mini(ally.hp_max, ally.hp + regles.censer_heal)
-			events.append({"type": &"heal", "unit": ally.id, "source": actor.id,
-				"amount": action.amount, "hp": ally.hp})
+			if ally != null:
+				ally.hp = mini(ally.hp_max, ally.hp + action.amount)
+				events.append({"type": &"heal", "unit": ally.id, "source": actor.id,
+					"amount": action.amount, "hp": ally.hp})
 		EnemyAction.PUSH:
-			events.append({"type": &"strike", "unit": actor.id, "from": action.to, "to": action.target_cell})
-			var pushed: UnitState = s.unit(action.target_id)
-			_hit(s, action, regles.crab_damage + (0 if action.push_to != IsoGrid.INVALID else regles.crab_wall_damage), events)
-			if action.push_to != IsoGrid.INVALID and pushed.hp > 0:
-				pushed.cell = action.push_to
-				events.append({"type": &"push", "unit": pushed.id, "source": actor.id, "cell": action.push_to})
+			events.append({"type": &"strike", "unit": actor.id, "from": actor.cell, "to": action.target_cell})
+			_hit(s, action, regles.crab_damage, events)
+			var victim: UnitState = s.unit(action.target_id)
+			if victim != null and victim.hp > 0:
+				var steps: int = regles.crab_heavy_push if action.delayed else regles.crab_push
+				Rules.apply_forced(s, victim, (victim.cell - actor.cell).sign(), steps, regles.push_collision, events)
+			if action.delayed:
+				_cool(actor, "heavy", regles.crab_heavy_cooldown)
 		EnemyAction.MARK:
-			_pose(actor, action, events)
-		EnemyAction.SLAM:
-			actor.mark = IsoGrid.INVALID
-			_hit_zone(s, action, regles.heron_damage, events)
-		EnemyAction.CROSS:
-			actor.mark = IsoGrid.INVALID
-			_hit_zone(s, action, regles.guardian_damage, events)
-			if s.hero().hp > 0:
+			if actor.kind == &"bec":
+				actor.charge_from = actor.cell
+				events.append({"type": &"mark", "unit": actor.id, "cells": action.line})
+			else:
 				_pose(actor, action, events)
+				actor.pattern += 1
+				if actor.kind == &"heron" and action.amount == 2:
+					_cool(actor, "cross", regles.heron_cross_cooldown)
+		EnemyAction.SLAM, EnemyAction.FAN, EnemyAction.CROSS, EnemyAction.RING, EnemyAction.FISSURE:
+			_clear_mark(actor)
+			var zone_damage: int = regles.heron_damage
+			if action.type == EnemyAction.FAN:
+				zone_damage = regles.heron_fan_damage
+			elif action.type == EnemyAction.CROSS and actor.kind == &"heron":
+				zone_damage = regles.heron_cross_damage
+			elif action.type == EnemyAction.CROSS:
+				zone_damage = regles.guardian_damage
+			elif action.type == EnemyAction.RING:
+				zone_damage = regles.guardian_ring_damage
+			elif action.type == EnemyAction.FISSURE:
+				zone_damage = regles.guardian_fissure_damage
+			_hit_zone(s, action, zone_damage, events)
+			if actor.kind == CombatState.GUARDIAN and s.hero().hp > 0:
+				_pose(actor, action, events)
+				actor.pattern += 1
 		EnemyAction.SHIELD:
 			Rules.set_shield(s.unit(action.target_id), action.amount, actor.id, events)
+			actor.pattern += 1
+			if action.delayed:
+				_cool(actor, "strong", regles.lotus_strong_cooldown)
 		EnemyAction.WAIT, EnemyAction.SEALED:
 			events.append({"type": &"wait", "unit": actor.id})
+	if actor.kind == &"bec" and actor.charge_from != IsoGrid.INVALID and actor.cell != actor.charge_from:
+		actor.charge_from = IsoGrid.INVALID
+		_cool(actor, "heavy", regles.beak_heavy_cooldown)
 
 
 static func _pose(actor: UnitState, action: EnemyAction, events: Array[Dictionary]) -> void:
-	actor.mark = action.aimed[0]
+	actor.mark = action.push_to if actor.kind == CombatState.GUARDIAN and action.push_to != IsoGrid.INVALID \
+		else (action.target_cell if actor.kind == CombatState.GUARDIAN else action.aimed[0])
+	if actor.kind == CombatState.GUARDIAN:
+		actor.mark_kind = &"cross" if actor.mark in action.aimed else (
+			&"fissure" if action.aimed.size() > 6 else &"ring")
+		actor.extra_cells = action.line.duplicate()
+	elif actor.kind == &"heron":
+		actor.mark_kind = &"cross" if action.aimed.size() >= 5 else (&"fan" if action.aimed.size() > 1 else &"slam")
+	actor.mark_cells = action.aimed.duplicate()
 	events.append({"type": &"mark", "unit": actor.id, "cells": action.aimed})
 
 
+static func _clear_mark(actor: UnitState) -> void:
+	actor.mark = IsoGrid.INVALID
+	actor.mark_kind = &""
+	actor.mark_cells.clear()
+	actor.extra_cells.clear()
+
+
+static func _move_actor(actor: UnitState, action: EnemyAction, events: Array[Dictionary]) -> void:
+	var path: Array[Vector2i] = action.path.duplicate()
+	if path.is_empty():
+		return
+	events.append({"type": &"move", "unit": actor.id, "path": path, "charge": false})
+	actor.prev_cell = actor.cell
+	actor.cell = path[path.size() - 1]
+
+
 static func _hit(s: CombatState, action: EnemyAction, value: int, events: Array[Dictionary]) -> void:
-	Rules.hurt(s, s.unit(action.target_id), value, true, events)
+	var target: UnitState = s.unit(action.target_id)
+	if target != null:
+		Rules.hurt(s, target, value, true, events)

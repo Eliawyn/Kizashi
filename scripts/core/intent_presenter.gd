@@ -55,7 +55,10 @@ static func present(action: EnemyAction, level: int) -> Dictionary:
 		EnemyAction.STEP:
 			view["short"] = "Pas %s" % IsoGrid.cell_name(action.to)
 		EnemyAction.MARK:
-			view["short"] = "Marque %s" % IsoGrid.cell_name(action.target_cell)
+			if action.delayed:
+				view["short"] = "Tir puissant"
+			else:
+				view["short"] = "Marque %s" % IsoGrid.cell_name(action.target_cell)
 		_:
 			view["short"] = "%s %d" % [type_label(action.type), action.amount]
 			if action.is_posed() and action.target_id < 0:
@@ -84,6 +87,16 @@ static func type_label(type: StringName) -> String:
 			return "Pique"
 		EnemyAction.CROSS:
 			return "Croix"
+		EnemyAction.RING:
+			return "Anneau"
+		EnemyAction.FAN:
+			return "Éventail"
+		EnemyAction.FISSURE:
+			return "Fissure"
+		EnemyAction.HEAVY:
+			return "Tir puissant"
+		EnemyAction.INCENSE:
+			return "Trait"
 		EnemyAction.SHIELD:
 			return "Bouclier"
 		EnemyAction.SEALED:
@@ -94,7 +107,8 @@ static func type_label(type: StringName) -> String:
 static func _tone(type: StringName) -> StringName:
 	match type:
 		EnemyAction.SHOT, EnemyAction.CHARGE, EnemyAction.STRIKE, EnemyAction.PUSH, \
-		EnemyAction.MARK, EnemyAction.SLAM, EnemyAction.CROSS:
+		EnemyAction.MARK, EnemyAction.SLAM, EnemyAction.CROSS, EnemyAction.RING, EnemyAction.FAN, \
+		EnemyAction.FISSURE, EnemyAction.HEAVY, EnemyAction.INCENSE:
 			return TONE_THREAT
 		EnemyAction.HEAL, EnemyAction.SHIELD:
 			return TONE_HEAL
@@ -123,18 +137,32 @@ static func _long_text(a: EnemyAction) -> String:
 				return "Frappe %s contre l'obstacle : %d dégâts." % [where, a.amount]
 			return "Frappe %s : %d dégâts, puis repousse en %s." % [where, a.amount, IsoGrid.cell_name(a.push_to)]
 		EnemyAction.MARK:
+			if a.aimed.size() > 1 and a.family == &"seuil":
+				if a.target_cell in a.aimed:
+					return "Annonce une croix autour de %s, frappée au tour d'après." % IsoGrid.cell_name(a.target_cell)
+				return "Annonce un anneau autour de %s, frappé au tour d'après. Le centre reste sûr." % IsoGrid.cell_name(a.target_cell)
 			if a.aimed.size() > 1:
-				return "Annonce une croix autour de %s, frappée au tour d'après." % IsoGrid.cell_name(a.target_cell)
+				return "Annonce un éventail autour de %s, frappé au tour d'après." % IsoGrid.cell_name(a.target_cell)
+			if a.delayed:
+				return "Annonce un tir puissant sur %s. Pousse-le hors de l'axe ou quitte le segment." % IsoGrid.cell_name(a.target_cell)
 			return "Marque %s, frappée au tour d'après." % IsoGrid.cell_name(a.target_cell)
 		EnemyAction.SLAM:
 			if a.target_id < 0:
 				return "Frappe la case marquée %s : personne dessus." % IsoGrid.cell_name(a.target_cell)
 			return "Frappe la case marquée %s : %d dégâts." % [IsoGrid.cell_name(a.target_cell), a.amount]
-		EnemyAction.CROSS:
-			var next: String = " Puis annonce la suivante autour de %s." % IsoGrid.cell_name(a.aimed[0])
+		EnemyAction.FAN:
 			if a.target_id < 0:
-				return "Frappe la croix en %s : personne dedans.%s" % [IsoGrid.cell_name(a.target_cell), next]
-			return "Frappe la croix en %s : %d dégâts.%s" % [IsoGrid.cell_name(a.target_cell), a.amount, next]
+				return "Frappe l'éventail en %s : personne dedans." % IsoGrid.cell_name(a.target_cell)
+			return "Frappe l'éventail en %s : %d dégâts." % [IsoGrid.cell_name(a.target_cell), a.amount]
+		EnemyAction.CROSS, EnemyAction.RING:
+			var zone: String = "la croix" if a.type == EnemyAction.CROSS else "l'anneau"
+			var next: String = ""
+			if not a.aimed.is_empty():
+				var center: Vector2i = a.push_to if a.push_to != IsoGrid.INVALID else a.aimed[0]
+				next = " Puis annonce la suivante autour de %s." % IsoGrid.cell_name(center)
+			if a.target_id < 0:
+				return "Frappe %s en %s : personne dedans.%s" % [zone, IsoGrid.cell_name(a.target_cell), next]
+			return "Frappe %s en %s : %d dégâts.%s" % [zone, IsoGrid.cell_name(a.target_cell), a.amount, next]
 		EnemyAction.SHIELD:
 			return "Protège %s : bouclier %d." % [where, a.amount]
 	return "Attend : aucun chemin libre."
@@ -203,23 +231,26 @@ static func habits(u: UnitState, level: int) -> String:
 		return ""
 	match u.kind:
 		&"bec":
-			return "Tir droit %d, portée 1–%d. Vapeur ou obstacle : il avance." % [
-				regles.beak_damage, regles.beak_range]
+			return "Marche %d puis tir %d, portée 1–%d. Tir puissant %d, annoncé puis résolu." % [
+				regles.beak_mp, regles.beak_damage, regles.beak_range, regles.beak_heavy_damage]
 		&"cloche":
-			return "Charge %d si le passage est libre à 1–%d. Ignore la vapeur." % [
-				regles.bell_damage, regles.bell_range]
+			return "Marche %d puis frappe %d. Charge à 2–%d, pousse de 1, recharge %d." % [
+				regles.bell_mp, regles.bell_damage, regles.bell_range, regles.bell_charge_cooldown]
 		&"encensoir":
-			return "Soigne %d en ligne libre à 1–%d, sinon frappe %d au contact." % [
-				regles.censer_heal, regles.censer_range, regles.censer_damage]
+			return "Soigne %d à 1–%d. Sinon frappe %d ou encens %d à 1–%d." % [
+				regles.censer_heal, regles.censer_range, regles.censer_damage,
+				regles.censer_incense_damage, regles.censer_incense_range]
 		&"crabe":
-			return "Au contact : %d et pousse d'une case, +%d si bloqué. Sinon avance." % [
-				regles.crab_damage, regles.crab_wall_damage]
+			return "Pince %d et pousse de %d. Pince lourde pousse de %d, recharge %d." % [
+				regles.crab_damage, regles.crab_push, regles.crab_heavy_push, regles.crab_heavy_cooldown]
 		&"heron":
-			return "Marque ta case à 1–%d, puis la frappe pour %d au tour suivant." % [
-				regles.heron_range, regles.heron_damage]
+			return "Marque à %d, éventail ou croix à %d, portée 1–%d. La zone reste fixe." % [
+				regles.heron_damage, regles.heron_fan_damage, regles.heron_range]
 		&"lotus":
-			return "Bouclier %d à un allié à 1–%d, sinon frappe %d au contact." % [
-				regles.lotus_shield, regles.lotus_range, regles.lotus_damage]
+			return "Bouclier %d ou %d, diagonales comprises, portée %d. Trait magique %d." % [
+				regles.lotus_shield, regles.lotus_strong_shield, regles.lotus_range, regles.lotus_damage]
 		&"gardien":
-			return "Ouvert : frappe la croix annoncée pour %d et annonce la suivante." % regles.guardian_damage
+			return "Croix %d, anneau %d, fissure %d. Phase 2 à %d PV." % [
+				regles.guardian_damage, regles.guardian_ring_damage, regles.guardian_fissure_damage,
+				regles.guardian_phase_hp]
 	return ""

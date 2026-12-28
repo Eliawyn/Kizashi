@@ -7,7 +7,7 @@ const CombatState := preload("res://scripts/core/combat_state.gd")
 const RunState := preload("res://scripts/core/run_state.gd")
 const MetaState := preload("res://scripts/core/meta_state.gd")
 
-const VERSION: int = 3
+const VERSION: int = 4
 const FILE_NAME: String = "kizashi_combat.json"
 
 const NONE: StringName = &"aucune"
@@ -98,6 +98,8 @@ func _read(path: String) -> Dictionary:
 		_migrate_v1(body)
 	elif int(version) == 2:
 		_migrate_v2(body)
+	elif int(version) == 3:
+		_migrate_v3(body)
 	elif int(version) != VERSION:
 		return {}
 	if not body.has("combat") or not body.has("run"):
@@ -161,4 +163,26 @@ func _migrate_v2(body: Dictionary) -> void:
 			"measures": {"turns": 0, "damage": 0, "intents": 0, "braise": 0, "onde": 0},
 			"fight_families": [],
 		})
+	body["version"] = 3
+	_migrate_v3(body)
+
+
+## Copie de secours déjà écrite par `write`. Souffle et Onde longue deviennent V1 et I2.
+func _migrate_v3(body: Dictionary) -> void:
+	var progression: Variant = body.get("progression")
+	if progression is Dictionary and (progression as Dictionary).get("meta") is Dictionary:
+		var meta: Dictionary = progression["meta"]
+		var levels: Dictionary = meta.get("levels", {})
+		var equipped: Dictionary = meta.get("equipped", {})
+		var nodes: Array = meta.get("nodes", [])
+		if "souffle" in nodes and not levels.has("V1"):
+			levels["V1"] = 1
+			equipped["V1"] = 1
+		if "onde" in nodes and not levels.has("I2"):
+			levels["I2"] = 1
+			equipped["I2"] = 1
+		meta["levels"] = levels
+		meta["equipped"] = equipped
+		meta["budget"] = int(meta.get("budget", 8))
+		meta["migrated_d"] = true
 	body["version"] = VERSION

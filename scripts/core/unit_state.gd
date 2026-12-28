@@ -21,8 +21,29 @@ var res_mag: int = 0
 ## Dégâts encore absorbés, et identifiant du Lotus qui protège (-1 sans bouclier).
 var shield: int = 0
 var shield_from: int = -1
-## Case marquée par le Héron, ou centre de la croix du Gardien. INVALID sans marque.
+## Case marquée par le Héron, ou centre de la zone du Gardien. INVALID sans marque.
 var mark: Vector2i = IsoGrid.INVALID
+## slam, fan, cross ou ring. Vide sans marque.
+var mark_kind: StringName = &""
+## Cases déjà annoncées. Vide : on reconstruit depuis `mark`.
+var mark_cells: Array[Vector2i] = []
+## 1 : l'action spéciale est indisponible à cette activation.
+var delay: int = 0
+## Case quittée au dernier déplacement, pour éviter l'aller-retour.
+var prev_cell: Vector2i = IsoGrid.INVALID
+## Protections déjà posées par ce Lotus, ou bascule croix/anneau, ou marque simple/éventail.
+var pattern: int = 0
+## Points de mouvement de l'activation en cours.
+var mp: int = 0
+var mp_max: int = 0
+## Recharges restantes, par identifiant de compétence.
+var cooldown: Dictionary = {}
+## Brûlure : dégâts à résoudre à la fin de la prochaine activation.
+var burn: int = 0
+## Origine d'un tir puissant annoncé. INVALID hors préparation.
+var charge_from: Vector2i = IsoGrid.INVALID
+## Zone secondaire du Gardien, déjà annoncée.
+var extra_cells: Array[Vector2i] = []
 
 
 func clone() -> UnitState:
@@ -39,6 +60,17 @@ func clone() -> UnitState:
 	copy.shield = shield
 	copy.shield_from = shield_from
 	copy.mark = mark
+	copy.mark_kind = mark_kind
+	copy.mark_cells = mark_cells.duplicate()
+	copy.delay = delay
+	copy.prev_cell = prev_cell
+	copy.pattern = pattern
+	copy.mp = mp
+	copy.mp_max = mp_max
+	copy.cooldown = cooldown.duplicate()
+	copy.burn = burn
+	copy.charge_from = charge_from
+	copy.extra_cells = extra_cells.duplicate()
 	return copy
 
 
@@ -73,4 +105,15 @@ func to_dict() -> Dictionary:
 		"cell": [cell.x, cell.y], "hp": hp, "hp_max": hp_max,
 		"res_phys": res_phys, "res_mag": res_mag,
 		"shield": shield, "shield_from": shield_from, "mark": [mark.x, mark.y],
+		"mark_kind": String(mark_kind), "mark_cells": _cells(mark_cells),
+		"delay": delay, "prev_cell": [prev_cell.x, prev_cell.y], "pattern": pattern,
+		"mp": mp, "mp_max": mp_max, "cooldown": cooldown.duplicate(), "burn": burn,
+		"charge_from": [charge_from.x, charge_from.y], "extra_cells": _cells(extra_cells),
 	}
+
+
+func _cells(cells: Array[Vector2i]) -> Array:
+	var list: Array = []
+	for cell: Vector2i in cells:
+		list.append([cell.x, cell.y])
+	return list

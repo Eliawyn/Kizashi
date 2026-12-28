@@ -124,7 +124,7 @@ func test_noeud_et_persistance() -> void:
 	other.begin_run(6)
 	equal(other.run.tree_wave, 1, "portée pour la run suivante")
 	other.enter_stage(Dungeons.MARSH)
-	equal(Rules.skill_range(other.state, CombatCommand.WAVE), 4, "Onde allongée")
+	equal(Rules.skill_range(other.state, CombatCommand.WAVE), 5, "Onde allongée")
 
 
 func test_mode_test_sans_prerequis() -> void:

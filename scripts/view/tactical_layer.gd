@@ -7,6 +7,10 @@ const Ink := preload("res://scripts/view/ink.gd")
 const Palette := preload("res://scripts/view/palette.gd")
 
 var reach: Array[Vector2i] = []
+var blocked: Array[Vector2i] = []
+var too_close: Array[Vector2i] = []
+var impacts: Array[Vector2i] = []
+var waiting: Array[Vector2i] = []
 ## Vector2i -> nombre de menaces
 var danger: Dictionary = {}
 var path: Array[Vector2i] = []
@@ -36,6 +40,10 @@ func refresh() -> void:
 
 func clear() -> void:
 	reach = []
+	blocked = []
+	too_close = []
+	impacts = []
+	waiting = []
 	danger = {}
 	path = []
 	target = IsoGrid.INVALID
@@ -49,8 +57,16 @@ func clear() -> void:
 func _draw() -> void:
 	for cell: Vector2i in danger:
 		_danger_cell(cell)
+	for cell: Vector2i in waiting:
+		_wait_cell(cell)
+	for cell: Vector2i in blocked:
+		_blocked_cell(cell)
+	for cell: Vector2i in too_close:
+		_close_cell(cell)
 	for cell: Vector2i in reach:
 		_reach_cell(cell)
+	for cell: Vector2i in impacts:
+		_impact_cell(cell)
 	for id: int in intents:
 		if only_unit < 0 or only_unit == id:
 			_intent(intents[id])
@@ -89,6 +105,28 @@ func _reach_cell(cell: Vector2i) -> void:
 	var under_danger: bool = danger.has(cell)
 	draw_colored_polygon(IsoGrid.diamond(cell, 0.94), Color(0.27, 0.68, 0.62, 0.16 if under_danger else 0.34))
 	_contour(cell, 0.9, Color(Palette.WATER, 0.9), 2.4)
+
+
+func _blocked_cell(cell: Vector2i) -> void:
+	var d: PackedVector2Array = IsoGrid.diamond(cell, 0.9)
+	draw_multiline(Ink.hatch_lines(d, 8.0), Color(Palette.NEUTRAL, 0.7), 1.8, true)
+	_contour(cell, 0.88, Color(Palette.NEUTRAL, 0.8), 1.8)
+
+
+func _close_cell(cell: Vector2i) -> void:
+	_contour(cell, 0.7, Color(Palette.NEUTRAL, 0.9), 2.2)
+	var c: Vector2 = IsoGrid.center(cell)
+	draw_line(c + Vector2(-10, 0), c + Vector2(10, 0), Palette.NEUTRAL, 3.0, true)
+
+
+func _impact_cell(cell: Vector2i) -> void:
+	var c: Vector2 = IsoGrid.center(cell)
+	draw_circle(c, 11.0, Color(0.92, 0.5, 0.16, 0.85), false, 3.0, true)
+	draw_line(c + Vector2(-7, -7), c + Vector2(7, 7), Color(0.92, 0.5, 0.16), 2.4, true)
+
+
+func _wait_cell(cell: Vector2i) -> void:
+	_contour(cell, 0.92, Color(Palette.GOLD, 0.9), 2.6)
 
 
 func _aimed_cell(cell: Vector2i) -> void:
@@ -156,7 +194,9 @@ func _intent(view: Dictionary) -> void:
 		&"marque":
 			for cell: Vector2i in view.get("aimed", []):
 				_aimed_cell(cell)
-		&"abat", &"croix":
+		&"abat", &"croix", &"anneau", &"eventail":
+			for cell: Vector2i in view.get("danger", []):
+				_aimed_cell(cell)
 			_strike_mark(aim)
 		&"bouclier":
 			var a: Vector2 = IsoGrid.center(from)

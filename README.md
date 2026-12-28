@@ -26,19 +26,19 @@ godot --headless --path . --script res://tests/run_tests.gd -- --suite=progressi
 godot --headless --path . --script res://tests/equilibrage.gd
 ```
 
-Suites : `projection`, `regles`, `ennemis`, `connaissance`, `reprise`, `audio`, `scene`, `marais`, `gardien`, `run`, `progression`. Le code de sortie vaut 0 si tout passe. Une erreur de script pendant un test compte comme un échec. Les sauvegardes des tests sont isolées des tiennes.
+Suites : `projection`, `regles`, `ennemis`, `connaissance`, `reprise`, `audio`, `scene`, `marais`, `gardien`, `run`, `progression`, `cplus`. Le code de sortie vaut 0 si tout passe. Une erreur de script pendant un test compte comme un échec. Les sauvegardes des tests sont isolées des tiennes.
 
 ## Jouer
 
 L'accueil propose une nouvelle run, la reprise, les arbres, et l'entraînement à part.
 
-1. Au hub, choisis le premier donjon. L'autre suit. Chaque donjon a deux salles.
-2. Touche une action, puis une dalle cernée de bleu. Rien n'est payé.
+1. Au hub, choisis deux sorts parmi Braise, Onde, Rafale et Grappin, puis le premier donjon. Pas et Bâton restent toujours là. L'autre donjon suit. Chaque donjon a deux salles.
+2. Touche une action, puis une dalle cernée de bleu. Rien n'est payé. La Rafale demande ensuite la case d'arrivée, à gauche ou à droite.
 3. Lis l'aperçu : intention changée, silhouette d'arrivée, PV après le tour ennemi.
 4. Confirme ou annule. Une autre dalle remplace l'aperçu, le doigt peut glisser.
 5. Finis ton tour quand tu veux, même avec des PA.
 
-Après la première salle : +1 dégât de Braise ou +1 portée d'Onde, jusqu'à la fin de ce donjon. À la sortie : +2 PV maximum avec un soin de 2, ou +1 dégât de bâton, pour le reste de la run.
+Après la première salle : un bonus lié aux sorts équipés, jusqu'à la fin de ce donjon. À la sortie : +2 PV maximum avec un soin de 2, ou +1 au premier Bâton de chaque tour, pour le reste de la run. Ce bonus de Bâton ne se prend qu'une fois ; ensuite la sortie propose +1 bouclier au début de chaque salle.
 
 Le Gardien reste invulnérable tant que ses deux vagues ne sont pas vaincues. Une défaite termine la run et ouvre le bilan.
 

@@ -15,6 +15,7 @@ const MetaRules := preload("res://scripts/core/meta_rules.gd")
 const SaveStore := preload("res://scripts/game/save_store.gd")
 const Preview := preload("res://scripts/game/preview.gd")
 const EnemyAction := preload("res://scripts/core/enemy_action.gd")
+const IsoGrid := preload("res://scripts/core/iso_grid.gd")
 
 ## Combat affiché : celui de la run si `in_run`, sinon l'entraînement. Reste lisible une fois fini.
 var state: CombatState
@@ -54,7 +55,67 @@ func resume() -> StringName:
 
 
 func start(scenario: StringName, ap: int = 0, knowledge_level: int = 2) -> void:
-	training = Scenarios.build(scenario, ap, knowledge_level)
+	var Dungeons = load("res://scripts/core/dungeons.gd")
+	var key: String = String(scenario)
+	if key.begins_with("four_") or key.begins_with("marais_") or key.begins_with("seuil_"):
+		var place: StringName = StringName(key.get_slice("_", 0))
+		var room: int = maxi(0, int(key.get_slice("_", 1)) - 1)
+		var seed: int = training.place_seed if training != null and training.scenario == scenario else 11
+		training = Dungeons.build(place, room, [Dungeons.KILN, Dungeons.MARSH], seed, knowledge_level)
+		if ap > 0:
+			training.ap = ap
+			training.ap_max = ap
+	else:
+		training = Scenarios.build(scenario, ap, knowledge_level)
+	open_training()
+	save()
+
+
+func replay_spawn() -> void:
+	if training == null:
+		return
+	start(training.scenario, training.ap_max, training.knowledge_of(Scenarios.FAMILY_KILN))
+
+
+func reroll_spawn() -> void:
+	if training == null:
+		return
+	training.place_seed += 1
+	training.visit += 1
+	var Dungeons = load("res://scripts/core/dungeons.gd")
+	var key: String = String(training.scenario)
+	if key.begins_with("four_") or key.begins_with("marais_") or key.begins_with("seuil_"):
+		var place: StringName = StringName(key.get_slice("_", 0))
+		var room: int = maxi(0, int(key.get_slice("_", 1)) - 1)
+		var ap: int = training.ap_max
+		var level: int = training.knowledge_of(Scenarios.FAMILY_KILN)
+		training = Dungeons.build(place, room, [Dungeons.KILN, Dungeons.MARSH], training.place_seed, level, training.visit)
+		training.ap = ap
+		training.ap_max = ap
+		open_training()
+		save()
+
+
+func force_historical() -> void:
+	if training == null:
+		return
+	var Dungeons = load("res://scripts/core/dungeons.gd")
+	var IsoGrid = load("res://scripts/core/iso_grid.gd")
+	var key: String = String(training.scenario)
+	if not (key.begins_with("four_") or key.begins_with("marais_") or key.begins_with("seuil_")):
+		return
+	var place: StringName = StringName(key.get_slice("_", 0))
+	var room: int = maxi(0, int(key.get_slice("_", 1)) - 1)
+	var map: Dictionary = Dungeons.ROOMS[place][room]
+	var spots: Array = map.get("spots", [])
+	var i: int = 0
+	for u in training.enemies():
+		if u.kind == CombatState.GUARDIAN:
+			continue
+		if i < spots.size():
+			u.cell = IsoGrid.parse_cell(str(spots[i][1]))
+			training.spawn_assign[str(u.id)] = u.cell
+		i += 1
 	open_training()
 	save()
 
@@ -87,7 +148,10 @@ func set_knowledge(level: int) -> void:
 # --- Run -----------------------------------------------------------------------------------------
 
 func begin_run(seed: int) -> void:
-	run = RunRules.begin(seed, MetaRules.tree_hp(meta), MetaRules.tree_wave(meta))
+	var Talents = load("res://scripts/core/talents.gd")
+	var spells: Array[StringName] = [&"braise", &"onde"]
+	run = RunRules.begin(seed, MetaRules.tree_hp(meta), MetaRules.tree_wave(meta),
+		Talents.combat_bonus(meta, spells))
 	in_run = false
 	test_override = false
 	fresh_achievements.clear()
@@ -114,7 +178,7 @@ func open_run_combat() -> bool:
 func enter_stage(first: StringName) -> bool:
 	if run == null or run.phase != RunState.HUB:
 		return false
-	if run.order.is_empty() and not RunRules.choose_order(run, first):
+	if run.order.is_empty() and first != &"" and not RunRules.choose_order(run, first):
 		return false
 	if run.order.is_empty():
 		return false
@@ -221,9 +285,9 @@ func forecast() -> Forecast:
 	return _forecast
 
 
-func preview(skill: StringName, cell: Vector2i) -> Preview:
+func preview(skill: StringName, cell: Vector2i, dest: Vector2i = IsoGrid.INVALID) -> Preview:
 	var p: Preview = Preview.new()
-	p.command = CombatCommand.make(skill, cell, state.revision)
+	p.command = CombatCommand.make(skill, cell, state.revision, dest)
 	p.before = forecast()
 	var verdict: Dictionary = Rules.check(state, p.command)
 	p.ok = verdict["ok"]
