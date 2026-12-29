@@ -172,6 +172,23 @@ func test_arbre_cinq_onglets() -> void:
 	check(not Talents.equip(meta, "A1", 1), "A1 exclusif")
 	check(Talents.equip(meta, "P4", 0), "P4 retiré")
 	check(Talents.equip(meta, "A1", 1), "A1 ensuite")
+	var refund_meta: MetaState = MetaState.empty()
+	refund_meta.points = 6
+	check(Talents.buy(refund_meta, "I2"), "I2")
+	check(Talents.buy(refund_meta, "I1"), "I1")
+	equal(refund_meta.points, 3, "I2 puis I1")
+	check(Talents.refund(refund_meta, "I2"), "I2 rendu")
+	equal(Talents.acquired(refund_meta, "I2"), 0, "I2 retiré")
+	equal(Talents.acquired(refund_meta, "I1"), 0, "I1 suit le prérequis")
+	equal(refund_meta.points, 6, "points d'I2 et I1 rendus")
+	check(Talents.buy(refund_meta, "V1"), "V1")
+	Talents.reset_all(refund_meta)
+	equal(Talents.acquired(refund_meta, "V1"), 0, "reset V1")
+	equal(refund_meta.points, 6, "reset rend tous les points")
+	Talents.adjust_points(refund_meta, 2)
+	equal(refund_meta.points, 8, "dev +2")
+	Talents.adjust_points(refund_meta, -20)
+	equal(refund_meta.points, 0, "dev plancher")
 
 
 func test_png_jalon_e() -> void:

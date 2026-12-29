@@ -182,6 +182,14 @@ static func skill_damage(s: CombatState, skill: StringName) -> int:
 		value += s.bonus_of("ember_damage")
 	elif skill == CombatCommand.HOOK:
 		value += s.bonus_of("hook_damage")
+	elif skill == CombatCommand.MENHIR:
+		value += s.bonus_of("menhir_damage")
+	elif skill == CombatCommand.RUBBLE:
+		value += s.bonus_of("rubble_damage")
+	elif skill == CombatCommand.BLAZE:
+		value += s.bonus_of("blaze_damage")
+	elif skill == CombatCommand.FROST:
+		value += s.bonus_of("frost_damage")
 	if skill in [CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.MENHIR, CombatCommand.RUBBLE,
 			CombatCommand.BLAZE, CombatCommand.FROST] and s.bonus_of("p2") > 0 and s.flag("p2") == 0:
 		value += 3
@@ -196,6 +204,8 @@ static func skill_range(s: CombatState, skill: StringName) -> int:
 		reach += s.bonus_of("gust_range")
 	elif skill == CombatCommand.HOOK:
 		reach += s.bonus_of("hook_range")
+	elif skill == CombatCommand.RAIN:
+		reach += s.bonus_of("rain_range")
 	return reach
 
 
@@ -556,6 +566,39 @@ static func range_overlay(s: CombatState, skill: StringName) -> Dictionary:
 	return {"reach": reach, "usable": usable, "blocked": blocked, "too_close": too_close}
 
 
+## Cases d'effet d'un sort ou d'une arme, centre compris.
+static func effect_zone(s: CombatState, skill: StringName, cell: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if not IsoGrid.in_grid(cell):
+		return cells
+	match skill:
+		CombatCommand.RUBBLE, CombatCommand.SPORES, CombatCommand.FROST, CombatCommand.RAIN:
+			return Targeting.cross(cell)
+		CombatCommand.BLAZE:
+			return Targeting.square(cell)
+		CombatCommand.NAGINATA:
+			var h: UnitState = s.hero()
+			var dir: Vector2i = (cell - h.cell).sign()
+			cells.append(h.cell + dir)
+			var second: Vector2i = h.cell + dir * 2
+			if IsoGrid.in_grid(second):
+				cells.append(second)
+			return cells
+		CombatCommand.MALLET:
+			var h: UnitState = s.hero()
+			var dir: Vector2i = (cell - h.cell).sign()
+			var side: Vector2i = Vector2i(-dir.y, dir.x)
+			cells.append(cell)
+			if IsoGrid.in_grid(cell + side):
+				cells.append(cell + side)
+			if IsoGrid.in_grid(cell - side):
+				cells.append(cell - side)
+			return cells
+		_:
+			cells.append(cell)
+			return cells
+
+
 ## Portée géométrique d'une action, même sans cible valide.
 static func range_cells(s: CombatState, skill: StringName) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
@@ -805,19 +848,20 @@ static func _cast_e(s: CombatState, h: UnitState, cmd: CombatCommand, events: Ar
 		CombatCommand.MENHIR:
 			var target: UnitState = s.unit_at(cmd.cell)
 			if target != null:
-				hurt(s, target, regles.menhir_damage, false, events, false, true)
+				hurt(s, target, skill_damage(s, cmd.skill), false, events, false, true)
 			elif not Terrain.tree_at(s, cmd.cell).is_empty():
-				Terrain.hurt_tree(s, cmd.cell, regles.menhir_damage, events)
+				Terrain.hurt_tree(s, cmd.cell, skill_damage(s, cmd.skill), events)
 			else:
 				Terrain.apply_element(s, cmd.cell, &"terre", h.id, false, events, created)
 		CombatCommand.RUBBLE:
-			_zone_hit(s, cmd.cell, Targeting.cross(cmd.cell), regles.rubble_damage, regles.rubble_arm, false, events)
+			_zone_hit(s, cmd.cell, Targeting.cross(cmd.cell), skill_damage(s, cmd.skill),
+				regles.rubble_arm + s.bonus_of("rubble_damage"), false, events)
 			for cell: Vector2i in Targeting.cross(cmd.cell):
 				Terrain.apply_element(s, cell, &"terre", h.id, false, events, created)
 		CombatCommand.BLAZE:
 			var cells: Array[Vector2i] = Targeting.square(cmd.cell)
 			for cell: Vector2i in cells:
-				var dmg: int = regles.blaze_damage if cell == cmd.cell else regles.blaze_side
+				var dmg: int = skill_damage(s, cmd.skill) if cell == cmd.cell else regles.blaze_side + s.bonus_of("blaze_damage")
 				var victim: UnitState = s.unit_at(cell)
 				if victim != null and victim.team == UnitState.TEAM_ENEMY:
 					var before: int = victim.hp
@@ -831,13 +875,14 @@ static func _cast_e(s: CombatState, h: UnitState, cmd: CombatCommand, events: Ar
 			for cell: Vector2i in Targeting.cross(cmd.cell):
 				var victim: UnitState = s.unit_at(cell)
 				if victim != null and victim.team == UnitState.TEAM_ENEMY:
-					var turns: int = regles.poison_turns + (1 if s.bonus_of("t3") > 0 else 0)
+					var turns: int = regles.poison_turns + (1 if s.bonus_of("t3") > 0 else 0) \
+						+ s.bonus_of("spores_turns")
 					Status.apply(s, victim, Status.POISON, regles.poison_damage, turns, h.id, events)
 			h.cooldown["spores"] = regles.spores_cooldown + 1
 		CombatCommand.FROST:
 			for cell: Vector2i in Targeting.cross(cmd.cell):
 				var victim: UnitState = s.unit_at(cell)
-				var dmg: int = regles.frost_damage + (3 if cell == cmd.cell and s.bonus_of("t4") > 0 else 0)
+				var dmg: int = skill_damage(s, cmd.skill) + (3 if cell == cmd.cell and s.bonus_of("t4") > 0 else 0)
 				if victim != null and victim.team == UnitState.TEAM_ENEMY:
 					hurt(s, victim, dmg, false, events, false, true)
 					if victim.hp > 0:

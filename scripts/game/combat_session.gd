@@ -214,6 +214,26 @@ func unlock_node(id: String) -> bool:
 	return true
 
 
+func refund_node(id: String) -> bool:
+	var Talents = load("res://scripts/core/talents.gd")
+	if not Talents.refund(meta, id):
+		return false
+	save()
+	return true
+
+
+func reset_talents() -> void:
+	var Talents = load("res://scripts/core/talents.gd")
+	Talents.reset_all(meta)
+	save()
+
+
+func adjust_points(delta: int) -> void:
+	var Talents = load("res://scripts/core/talents.gd")
+	Talents.adjust_points(meta, delta)
+	save()
+
+
 ## Crédite le bilan une seule fois. Sans effet si le bilan a déjà été réglé.
 func settle_report() -> int:
 	if run == null:

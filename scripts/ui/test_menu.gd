@@ -10,7 +10,6 @@ signal settings_changed
 signal motif_chosen(motif: StringName)
 signal home_requested
 signal talents_requested
-signal budget_requested
 signal replay_requested
 signal reroll_requested
 signal historical_requested
@@ -104,7 +103,6 @@ func _fill() -> void:
 	_heading("Jalon D")
 	var d_row: HBoxContainer = _row()
 	_option(d_row, "talents", "Tout équiper", talents_requested.emit)
-	_option(d_row, "budget", "Budget +4", budget_requested.emit)
 	var seed_row: HBoxContainer = _row()
 	_option(seed_row, "rejeu", "Rejouer placement", replay_requested.emit)
 	_option(seed_row, "retirage", "Nouveau placement", reroll_requested.emit)

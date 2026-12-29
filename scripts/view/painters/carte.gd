@@ -2,6 +2,7 @@ extends "res://scripts/view/painters/painter.gd"
 ## Illustration d'une carte d'action, ou coup de pinceau du bouton de fin de tour.
 
 const Art := preload("res://scripts/view/art.gd")
+const CombatCommand := preload("res://scripts/core/combat_command.gd")
 const PALE: Color = Color("f6efdb")
 
 var motif: StringName = &"braise"
@@ -20,20 +21,9 @@ func fit(size: Vector2) -> void:
 
 
 func _stamp_id() -> String:
-	match motif:
-		&"braise":
-			return "shared/spell_braise.png"
-		&"onde":
-			return "shared/spell_onde.png"
-		&"pas":
-			return "shared/spell_pas.png"
-		&"baton":
-			return "shared/spell_baton.png"
-		&"rafale":
-			return "shared/spell_rafale.png"
-		&"grappin":
-			return "shared/spell_grappin.png"
-	return ""
+	if motif == &"fin" or motif == &"":
+		return ""
+	return CombatCommand.stamp(motif)
 
 
 func _draw() -> void:

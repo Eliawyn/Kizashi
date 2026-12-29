@@ -44,6 +44,18 @@ func test_bonus_durees_et_double_attribution() -> void:
 	equal(Rules.skill_damage(r.combat, CombatCommand.STAFF), 6, "bâton inchangé")
 
 
+func test_bonus_salle_selon_les_sorts() -> void:
+	var r: RunState = RunRules.begin(4)
+	RunRules.choose_order(r, Dungeons.KILN)
+	check(RunRules.choose_spells(r, &"menhir", &"averse"), "sorts du jalon E")
+	RunRules.enter(r)
+	_win(r)
+	equal(r.phase, RunState.ROOM_BONUS, "bonus de salle")
+	equal(RunRules.choices(r), ["menhir_damage", "rain_range"] as Array[String], "offres des sorts équipés")
+	check(RunRules.choose_bonus(r, "menhir_damage"), "Menhir pris")
+	equal(Rules.skill_damage(r.combat, CombatCommand.MENHIR), 18, "Menhir renforcé")
+
+
 func test_defaite_mene_au_bilan() -> void:
 	var r: RunState = RunRules.begin(4)
 	RunRules.choose_order(r, Dungeons.KILN)

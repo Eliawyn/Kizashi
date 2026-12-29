@@ -130,6 +130,9 @@ extends Resource
 @export var bonus_wave_range: int = 1
 @export var bonus_gust_range: int = 2
 @export var bonus_hook_damage: int = 3
+@export var bonus_spell_damage: int = 3
+@export var bonus_rain_range: int = 1
+@export var bonus_spores_turns: int = 1
 @export var bonus_hero_hp: int = 6
 @export var bonus_heal: int = 6
 @export var bonus_staff_damage: int = 3
@@ -242,6 +245,12 @@ func bonus_value(key: String) -> int:
 			return bonus_gust_range
 		"hook_damage":
 			return bonus_hook_damage
+		"menhir_damage", "rubble_damage", "blaze_damage", "frost_damage":
+			return bonus_spell_damage
+		"rain_range":
+			return bonus_rain_range
+		"spores_turns":
+			return bonus_spores_turns
 		"staff_damage", "staff_focus":
 			return bonus_staff_damage
 		"room_shield":

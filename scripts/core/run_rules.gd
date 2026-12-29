@@ -73,6 +73,18 @@ static func choices(r: RunState) -> Array[String]:
 				offered.append("gust_range")
 			if &"grappin" in r.spells:
 				offered.append("hook_damage")
+			if &"menhir" in r.spells:
+				offered.append("menhir_damage")
+			if &"eboulis" in r.spells:
+				offered.append("rubble_damage")
+			if &"brasier" in r.spells:
+				offered.append("blaze_damage")
+			if &"givre" in r.spells:
+				offered.append("frost_damage")
+			if &"averse" in r.spells:
+				offered.append("rain_range")
+			if &"spores" in r.spells:
+				offered.append("spores_turns")
 			return offered
 		RunState.EXIT_BONUS:
 			var exit: Array[String] = ["hero_hp"]

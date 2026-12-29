@@ -9,8 +9,11 @@ signal spells_chosen(first: StringName, second: StringName)
 const Dungeons := preload("res://scripts/core/dungeons.gd")
 const RunState := preload("res://scripts/core/run_state.gd")
 const CombatCommand := preload("res://scripts/core/combat_command.gd")
+const Regles := preload("res://data/regles.gd")
+static var regles: Regles = load("res://data/regles.tres")
 
 var _picked: Array[StringName] = []
+var _inspect: StringName = &""
 var _run: RunState
 
 
@@ -105,15 +108,26 @@ func _bonus_text(run: RunState) -> String:
 
 func _spell_pick(run: RunState) -> void:
 	_picked = run.spells.duplicate()
+	if _inspect == &"" and not _picked.is_empty():
+		_inspect = _picked[0]
 	var slots: int = 3 if int(run.talent_bonus.get("s6", 0)) > 0 else 2
 	note("Choisis %d sorts. Pas et une arme restent toujours là." % slots)
 	note(_roles(run))
 	if run.tree_wave > 0 and not &"onde" in _picked:
 		note("Onde longue est inactive tant qu'Onde n'est pas équipée.")
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_child(grid)
 	for spell: StringName in RunState.SPELL_CHOICES:
-		var on: bool = spell in _picked
-		var b: Button = button("%s%s" % [CombatCommand.label(spell), " · choisi" if on else ""], on)
-		b.pressed.connect(_toggle_spell.bind(spell, run))
+		grid.add_child(_spell_tile(spell, run))
+	if _inspect != &"":
+		note(_spell_sheet(_inspect))
+		var on: bool = _inspect in _picked
+		button("Retirer %s" % CombatCommand.label(_inspect) if on else "Choisir %s" % CombatCommand.label(_inspect), true) \
+			.pressed.connect(_toggle_spell.bind(_inspect, run))
 
 
 func _roles(run: RunState) -> String:
@@ -125,7 +139,40 @@ func _roles(run: RunState) -> String:
 	return "À venir : Cloche, Bec, puis Encensoir."
 
 
+func _spell_tile(spell: StringName, run: RunState) -> Control:
+	var cell: VBoxContainer = VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", 2)
+	var on: bool = spell in _picked
+	var b: Button = InkButton.make("", InkButton.PRIMARY if on or spell == _inspect else InkButton.PLAIN, Vector2(44, 52))
+	b.custom_minimum_size = Vector2(44, 52)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(_inspect_spell.bind(spell, run))
+	cell.add_child(b)
+	var stamp: String = CombatCommand.stamp(spell)
+	if Art.exists(stamp):
+		var mark: TextureRect = Art.picture(stamp, 40.0)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.set_anchors_preset(Control.PRESET_FULL_RECT)
+		mark.offset_left = 4
+		mark.offset_top = 4
+		mark.offset_right = -4
+		mark.offset_bottom = -4
+		b.add_child(mark)
+	var name: Label = Fonts.label("%s%s" % [CombatCommand.label(spell), " ·" if on else ""], 11)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cell.add_child(name)
+	return cell
+
+
+func _inspect_spell(spell: StringName, run: RunState) -> void:
+	_inspect = spell
+	show_hub(run)
+
+
 func _toggle_spell(spell: StringName, run: RunState) -> void:
+	_inspect = spell
 	if spell in _picked:
 		_picked.erase(spell)
 	elif _picked.size() < (3 if int(run.talent_bonus.get("s6", 0)) > 0 else 2):
@@ -136,6 +183,42 @@ func _toggle_spell(spell: StringName, run: RunState) -> void:
 	var need: int = 3 if int(run.talent_bonus.get("s6", 0)) > 0 else 2
 	run.spells = _picked.duplicate() if _picked.size() == need else run.spells
 	show_hub(run)
+
+
+func _spell_sheet(spell: StringName) -> String:
+	match spell:
+		&"braise":
+			return "Braise · %d PA · axe %d · vue\n%d feu monocible, ou feu au sol." % [
+				regles.ember_cost, regles.ember_range, regles.ember_damage]
+		&"onde":
+			return "Onde · %d PA · axe %d · vue\n%d eau, poussée de %d, ou flaque." % [
+				regles.wave_cost, regles.wave_range, regles.wave_damage, regles.wave_push]
+		&"rafale":
+			return "Rafale · %d PA · axe %d · vue\nDécalage de %d, ou dissipe la vapeur." % [
+				regles.gust_cost, regles.gust_range, regles.gust_push]
+		&"grappin":
+			return "Grappin · %d PA · axe %d–%d · vue\n%d physiques, attraction de %d." % [
+				regles.hook_cost, regles.hook_min_range, regles.hook_range, regles.hook_damage, regles.hook_pull]
+		&"menhir":
+			return "Menhir · %d PA · axe %d–%d · vue\n%d terre, ou arbre sur une flaque libre." % [
+				regles.menhir_cost, regles.menhir_min_range, regles.menhir_range, regles.menhir_damage]
+		&"eboulis":
+			return "Éboulis · %d PA · libre %d–%d · sans vue\nCroix : %d au centre, %d sur les bras." % [
+				regles.rubble_cost, regles.rubble_min_range, regles.rubble_range, regles.rubble_damage, regles.rubble_arm]
+		&"brasier":
+			return "Brasier · %d PA · axe %d–%d · vue\nCarré 3×3 : %d au centre, %d autour. Brûlure." % [
+				regles.blaze_cost, regles.blaze_min_range, regles.blaze_range, regles.blaze_damage, regles.blaze_side]
+		&"spores":
+			return "Spores · %d PA · libre %d–%d · sans vue\nCroix : poison %d pendant %d activations. Recharge %d." % [
+				regles.spores_cost, regles.spores_min_range, regles.spores_range,
+				regles.poison_damage, regles.poison_turns, regles.spores_cooldown]
+		&"givre":
+			return "Givre · %d PA · libre %d · vue\nCroix : %d froid et Gel. Recharge %d." % [
+				regles.frost_cost, regles.frost_range, regles.frost_damage, regles.frost_cooldown]
+		&"averse":
+			return "Averse · %d PA · libre %d · sans vue\nCroix : eau au sol. Recharge %d." % [
+				regles.rain_cost, regles.rain_range, regles.rain_cooldown]
+	return CombatCommand.label(spell)
 
 
 func _confirm_enter(run: RunState) -> void:
@@ -165,6 +248,18 @@ func _bonus_line(b: Dictionary, run: RunState) -> String:
 			return "+2 portée de Rafale · jusqu'à la fin du %s" % place
 		"hook_damage":
 			return "+3 dégât de Grappin · jusqu'à la fin du %s" % place
+		"menhir_damage":
+			return "+3 dégât de Menhir · jusqu'à la fin du %s" % place
+		"rubble_damage":
+			return "+3 dégât d'Éboulis · jusqu'à la fin du %s" % place
+		"blaze_damage":
+			return "+3 dégât de Brasier · jusqu'à la fin du %s" % place
+		"frost_damage":
+			return "+3 dégât de Givre · jusqu'à la fin du %s" % place
+		"rain_range":
+			return "+1 portée d'Averse · jusqu'à la fin du %s" % place
+		"spores_turns":
+			return "+1 activation de Spores · jusqu'à la fin du %s" % place
 		"hero_hp":
 			return "+6 PV maximum · jusqu'à la fin de la run"
 		"staff_damage", "staff_focus":

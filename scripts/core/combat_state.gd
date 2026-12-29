@@ -16,7 +16,8 @@ const STEAM: StringName = &"vapeur"
 const HERO_ID: int = 0
 const GUARDIAN: StringName = &"gardien"
 const BONUSES: Array[String] = ["ember_damage", "wave_range", "staff_damage", "staff_focus",
-	"gust_range", "hook_damage", "room_shield", "wave_push", "hook_range", "hook_pull",
+	"gust_range", "hook_damage", "menhir_damage", "rubble_damage", "blaze_damage",
+	"frost_damage", "rain_range", "spores_turns", "room_shield", "wave_push", "hook_range", "hook_pull",
 	"gust_push", "impact_bonus", "splash_bonus", "fracture", "s1", "s5",
 	"v2", "v4", "p1", "p2", "p3", "p4", "p5", "m1", "m2", "m3", "m4", "m5",
 	"s2", "s3", "s4", "s6", "h1", "h2", "a0", "a1", "a2", "a3", "t1", "t2", "t3", "t4", "w4"]

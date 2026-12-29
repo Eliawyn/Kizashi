@@ -1,5 +1,5 @@
 extends RefCounted
-## Arbre permanent en cinq onglets : achats, budget actif, prérequis et effets de combat.
+## Arbre permanent en cinq onglets : achats, prérequis et effets de combat.
 
 const Talents := preload("res://scripts/core/talents.gd")
 const MetaState := preload("res://scripts/core/meta_state.gd")
@@ -217,12 +217,73 @@ static func buy(meta: MetaState, id: String) -> bool:
 	meta.levels[id] = acquired(meta, id) + 1
 	if active_cost(id) == 0:
 		meta.equipped[id] = acquired(meta, id)
-	elif equipped(meta, id) == 0 and budget_used(meta) + active_cost(id) <= meta.budget:
+	elif equipped(meta, id) == 0 and can_equip(meta, id, 1):
 		meta.equipped[id] = 1
 	elif equipped(meta, id) > 0:
 		meta.equipped[id] = mini(acquired(meta, id), equipped(meta, id) + 1)
 	_sync_legacy(meta)
 	return true
+
+
+static func spent_points(meta: MetaState) -> int:
+	var total: int = 0
+	for id: String in IDS:
+		if id == "W0":
+			continue
+		total += acquired(meta, id) * cost_of(id, 1)
+	return total
+
+
+static func can_refund(meta: MetaState, id: String) -> bool:
+	return id != "W0" and not node(id).is_empty() and acquired(meta, id) > 0
+
+
+static func refund(meta: MetaState, id: String) -> bool:
+	if not can_refund(meta, id):
+		return false
+	_refund_level(meta, id)
+	_drop_invalid(meta)
+	_sync_legacy(meta)
+	return true
+
+
+static func reset_all(meta: MetaState) -> void:
+	meta.points += spent_points(meta)
+	meta.levels.clear()
+	reset_loadout(meta)
+
+
+static func adjust_points(meta: MetaState, delta: int) -> void:
+	meta.points = maxi(0, meta.points + delta)
+
+
+static func _refund_level(meta: MetaState, id: String) -> void:
+	var level: int = acquired(meta, id)
+	if level <= 0 or id == "W0":
+		return
+	meta.points += cost_of(id, level)
+	level -= 1
+	if level <= 0:
+		meta.levels.erase(id)
+		meta.equipped.erase(id)
+	else:
+		meta.levels[id] = level
+		if equipped(meta, id) > level:
+			meta.equipped[id] = level
+
+
+static func _drop_invalid(meta: MetaState) -> void:
+	var changed: bool = true
+	while changed:
+		changed = false
+		for id: String in IDS:
+			if id == "W0" or acquired(meta, id) <= 0:
+				continue
+			if prereqs_met(meta, id):
+				continue
+			while acquired(meta, id) > 0:
+				_refund_level(meta, id)
+			changed = true
 
 
 static func budget_used(meta: MetaState) -> int:
@@ -232,7 +293,7 @@ static func budget_used(meta: MetaState) -> int:
 	return total
 
 
-static func can_equip(meta: MetaState, id: String, level: int, ignore_budget: bool = false) -> bool:
+static func can_equip(meta: MetaState, id: String, level: int, _ignore_budget: bool = false) -> bool:
 	if acquired(meta, id) < level or level < 0:
 		return false
 	if level == 0:
@@ -240,8 +301,7 @@ static func can_equip(meta: MetaState, id: String, level: int, ignore_budget: bo
 	var other: String = str(node(id).get("exclude", ""))
 	if other != "" and equipped(meta, other) > 0:
 		return false
-	var used: int = budget_used(meta) - equipped(meta, id) * active_cost(id) + level * active_cost(id)
-	return ignore_budget or used <= meta.budget
+	return true
 
 
 static func equip(meta: MetaState, id: String, level: int, ignore_budget: bool = false) -> bool:

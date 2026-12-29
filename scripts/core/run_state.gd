@@ -15,7 +15,8 @@ const EXIT_BONUS: StringName = &"bonus_sortie"
 const REPORT: StringName = &"bilan"
 const PHASES: Array[StringName] = [HUB, COMBAT, ROOM_BONUS, EXIT_BONUS, REPORT]
 
-const ROOM_CHOICES: Array[String] = ["ember_damage", "wave_range", "gust_range", "hook_damage"]
+const ROOM_CHOICES: Array[String] = ["ember_damage", "wave_range", "gust_range", "hook_damage",
+	"menhir_damage", "rubble_damage", "blaze_damage", "frost_damage", "rain_range", "spores_turns"]
 const EXIT_CHOICES: Array[String] = ["hero_hp", "staff_damage", "staff_focus", "room_shield"]
 const SPELL_CHOICES: Array[StringName] = [&"braise", &"onde", &"rafale", &"grappin",
 	&"menhir", &"eboulis", &"brasier", &"spores", &"givre", &"averse"]
@@ -64,7 +65,7 @@ func hp_max() -> int:
 func active_bonus() -> Dictionary:
 	var active: Dictionary = {}
 	for key: String in CombatState.BONUSES:
-		var room_bonus: bool = key in ["ember_damage", "wave_range", "gust_range", "hook_damage"]
+		var room_bonus: bool = key in ROOM_CHOICES
 		var count: int = _count(key, stage if room_bonus else -1)
 		if count > 0:
 			active[key] = count * regles.bonus_value(key)

@@ -159,7 +159,6 @@ func _build() -> void:
 		_refresh_menu())
 	menu.home_requested.connect(_go_home)
 	menu.talents_requested.connect(_on_test_talents)
-	menu.budget_requested.connect(_on_test_budget)
 	menu.replay_requested.connect(_on_replay_spawn)
 	menu.reroll_requested.connect(_on_reroll_spawn)
 	menu.historical_requested.connect(_on_historical_spawn)
@@ -183,9 +182,11 @@ func _build() -> void:
 	home.intents_toggled.connect(_on_intents)
 	trees.home_pressed.connect(_go_home)
 	trees.unlock_pressed.connect(_on_unlock)
+	trees.refund_pressed.connect(_on_refund)
 	trees.equip_pressed.connect(_on_equip)
 	trees.reset_pressed.connect(_on_reset_talents)
 	trees.weapon_pressed.connect(_on_weapon)
+	trees.points_adjusted.connect(_on_points_adjusted)
 
 
 func _open_session() -> void:
@@ -625,6 +626,8 @@ func _refresh_board() -> void:
 			layer.blocked = overlay["blocked"]
 			layer.too_close = overlay["too_close"]
 		layer.accent = Palette.RED if skill == CombatCommand.EMBER else Palette.WATER
+	if preview != null:
+		layer.zone = Rules.effect_zone(s, preview.command.skill, preview.command.cell)
 		if gust_target != IsoGrid.INVALID:
 			layer.target = gust_target
 			layer.target_ok = true
@@ -894,6 +897,11 @@ func _on_unlock(id: String) -> void:
 	_show_trees()
 
 
+func _on_refund(id: String) -> void:
+	session.refund_node(id)
+	_show_trees()
+
+
 func _on_equip(id: String, level: int) -> void:
 	var Talents = load("res://scripts/core/talents.gd")
 	if session.run_in_progress():
@@ -912,11 +920,18 @@ func _on_weapon(weapon: String) -> void:
 
 
 func _on_reset_talents() -> void:
-	var Talents = load("res://scripts/core/talents.gd")
-	if session.run_in_progress():
-		return
-	Talents.reset_loadout(session.meta)
-	session.save()
+	_show_notice("Tout réinitialiser", "Tous les nœuds sont rendus et les points restitués.",
+		Palette.WATER, "Réinitialiser", _confirm_reset_talents, "Annuler", _close_notice)
+
+
+func _confirm_reset_talents() -> void:
+	notice.hide()
+	session.reset_talents()
+	_show_trees()
+
+
+func _on_points_adjusted(delta: int) -> void:
+	session.adjust_points(delta)
 	_show_trees()
 
 
@@ -986,12 +1001,6 @@ func _on_test_talents() -> void:
 	for id: String in Talents.IDS:
 		session.meta.levels[id] = int(Talents.node(id)["max"])
 	Talents.apply_profile(session.meta, "tout")
-	session.save()
-	_refresh_menu()
-
-
-func _on_test_budget() -> void:
-	session.meta.budget += 4
 	session.save()
 	_refresh_menu()
 

@@ -7,6 +7,7 @@ const Ink := preload("res://scripts/view/ink.gd")
 const Palette := preload("res://scripts/view/palette.gd")
 
 var reach: Array[Vector2i] = []
+var zone: Array[Vector2i] = []
 var blocked: Array[Vector2i] = []
 var too_close: Array[Vector2i] = []
 var impacts: Array[Vector2i] = []
@@ -40,6 +41,7 @@ func refresh() -> void:
 
 func clear() -> void:
 	reach = []
+	zone = []
 	blocked = []
 	too_close = []
 	impacts = []
@@ -65,6 +67,8 @@ func _draw() -> void:
 		_close_cell(cell)
 	for cell: Vector2i in reach:
 		_reach_cell(cell)
+	for cell: Vector2i in zone:
+		_zone_cell(cell)
 	for cell: Vector2i in impacts:
 		_impact_cell(cell)
 	for id: int in intents:
@@ -99,6 +103,11 @@ func _danger_cell(cell: Vector2i) -> void:
 	draw_colored_polygon(d, Color(0.92, 0.36, 0.2, 0.36))
 	draw_multiline(Ink.hatch_lines(d, 9.0), Color(Palette.RED, 0.62), 2.2, true)
 	_contour(cell, 0.96, Color(Palette.RED, 0.75), 2.0)
+
+
+func _zone_cell(cell: Vector2i) -> void:
+	draw_colored_polygon(IsoGrid.diamond(cell, 0.86), Color(Palette.GOLD, 0.38))
+	_contour(cell, 0.84, Color(Palette.GOLD, 0.95), 2.6)
 
 
 func _reach_cell(cell: Vector2i) -> void:

@@ -73,10 +73,22 @@ func test_onde_contre_rocher() -> void:
 
 func test_arbre_budget_et_migration() -> void:
 	var meta: MetaState = MetaState.empty()
-	meta.points = 8
+	meta.points = 20
 	check(Talents.buy(meta, "V1"), "V1")
 	check(Talents.buy(meta, "I2"), "I2")
-	equal(Talents.budget_used(meta) <= 8, true, "budget")
+	check(Talents.buy(meta, "H1"), "H1")
+	check(Talents.buy(meta, "H2"), "H2")
+	check(Talents.buy(meta, "P3"), "P3")
+	check(Talents.buy(meta, "P2"), "P2")
+	check(Talents.buy(meta, "I1"), "I1")
+	check(Talents.equip(meta, "V1", 1), "V1 équipé")
+	check(Talents.equip(meta, "I2", 1), "I2 équipé")
+	check(Talents.equip(meta, "H1", 1), "H1 équipé")
+	check(Talents.equip(meta, "H2", 1), "H2 équipé")
+	check(Talents.equip(meta, "P3", 1), "P3 équipé")
+	check(Talents.equip(meta, "P2", 1), "P2 équipé")
+	check(Talents.equip(meta, "I1", 1), "I1 équipé")
+	check(Talents.budget_used(meta) > 8, "équipement au-delà de l'ancien plafond")
 	meta.nodes = ["souffle", "onde"]
 	meta.levels.clear()
 	meta.equipped.clear()
