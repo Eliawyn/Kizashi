@@ -126,11 +126,11 @@ func _build_bottom() -> void:
 
 
 ## Pas, Bâton, puis les deux sorts équipés. L'ordre reste celui de la barre.
-func set_skills(spells: Array[StringName]) -> void:
+func set_skills(spells: Array[StringName], weapon: StringName = CombatCommand.STAFF) -> void:
 	for skill: StringName in skill_buttons:
 		skill_buttons[skill].queue_free()
 	skill_buttons.clear()
-	var shown: Array[StringName] = [CombatCommand.MOVE, CombatCommand.STAFF]
+	var shown: Array[StringName] = [CombatCommand.MOVE, weapon if weapon != &"" else CombatCommand.STAFF]
 	for spell: StringName in spells:
 		if spell in CombatCommand.SPELLS and not spell in shown:
 			shown.append(spell)

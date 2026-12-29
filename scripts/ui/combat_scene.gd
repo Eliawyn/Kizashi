@@ -185,6 +185,7 @@ func _build() -> void:
 	trees.unlock_pressed.connect(_on_unlock)
 	trees.equip_pressed.connect(_on_equip)
 	trees.reset_pressed.connect(_on_reset_talents)
+	trees.weapon_pressed.connect(_on_weapon)
 
 
 func _open_session() -> void:
@@ -468,7 +469,7 @@ func _launch(scenario: StringName, ap: int) -> void:
 	menu.hide()
 	notice.hide()
 	_reset_selection()
-	hud.set_skills(session.state.spells)
+	hud.set_skills(session.state.spells, session.state.weapon)
 	board.sync(session.state)
 	_default_entry()
 	refresh()
@@ -847,7 +848,7 @@ func _enter_run_combat() -> void:
 	_hide_pages()
 	notice.hide()
 	_reset_selection()
-	hud.set_skills(session.state.spells)
+	hud.set_skills(session.state.spells, session.state.weapon)
 	board.sync(session.state)
 	board.set_theme(session.run.place() if session.run != null else &"four")
 	_default_entry()
@@ -902,6 +903,14 @@ func _on_equip(id: String, level: int) -> void:
 	_show_trees()
 
 
+func _on_weapon(weapon: String) -> void:
+	if session.run_in_progress():
+		return
+	session.meta.weapon = weapon
+	session.save()
+	_show_trees()
+
+
 func _on_reset_talents() -> void:
 	var Talents = load("res://scripts/core/talents.gd")
 	if session.run_in_progress():
@@ -924,7 +933,12 @@ func _place_text() -> String:
 		if session.state.waves_total > 0:
 			var seals: int = session.state.seals_left()
 			if seals > 0:
-				text += " · vague %d · %d sceau%s" % [session.state.current_wave(), seals, "x" if seals > 1 else ""]
+				text += " · vague %d · %d sceau%s · manche %d" % [
+					session.state.current_wave(), seals, "x" if seals > 1 else "", session.state.turn]
+				if not session.state.wave2_spawned:
+					text += " · renforts %d" % maxi(0, 6 - session.state.turn)
+				text += " · %d vivant%s" % [session.state.minions().size(),
+					"" if session.state.minions().size() == 1 else "s"]
 			else:
 				text += " · Gardien ouvert"
 		return text
@@ -1003,7 +1017,7 @@ func _launch_ready() -> void:
 	menu.hide()
 	notice.hide()
 	_reset_selection()
-	hud.set_skills(session.state.spells)
+	hud.set_skills(session.state.spells, session.state.weapon)
 	board.sync(session.state)
 	_default_entry()
 	refresh()

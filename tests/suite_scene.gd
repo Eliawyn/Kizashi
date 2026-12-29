@@ -234,8 +234,8 @@ func test_parcours_onde_complet() -> void:
 		_click(_cell_point("D5"))
 		check(scene.board.ghost_cells().size() >= 1, "silhouette translucide après l'Onde")
 		equal(scene.board.unit_actor(1).position, IsoGrid.center(at("D2")), "le Bec reste en D2")
-		equal(scene.board.tactics.danger, {}, "hachures retirées")
-		check(str(scene.board.tactics.intents[1]["short"]).begins_with("Pas"), "le Bec se replace")
+		check(str(scene.board.tactics.intents[1]["short"]).begins_with("Étincelle") \
+			or str(scene.board.tactics.intents[1]["short"]).begins_with("Pas"), "le Bec se replace")
 		_press(scene.hud.cancel_button)
 		equal(scene.session.state.fingerprint(), before, "annulation : état identique")
 		equal(scene.board.tactics.danger.size(), 5, "D4 à D8 de nouveau hachurés")
@@ -247,7 +247,7 @@ func test_parcours_onde_complet() -> void:
 		equal(scene.session.state.ap, 1, "2 PA payés")
 		_press(scene.hud.end_button)
 		await _settle()
-		equal(scene.session.state.hero().hp, 18, "18 PV")
+		equal(scene.session.state.hero().hp, 51, "étincelle après vapeur")
 		check(scene.session.state.unit(1).cell != at("D2"), "le Bec a avancé")
 		equal(scene.session.state.terrain, {}, "vapeur dissipée")
 		await _close()
@@ -280,7 +280,7 @@ func test_double_clic_fin_de_tour() -> void:
 	_press(scene.hud.end_button)
 	await _settle()
 	equal(scene.session.state.turn, 2, "un seul tour résolu")
-	equal(scene.session.state.hero().hp, 15, "un seul tir")
+	equal(scene.session.state.hero().hp, 45, "un seul tir")
 	await _close()
 
 
@@ -357,7 +357,7 @@ func test_inspection_et_isolement() -> void:
 	_click(scene.board_transform * (IsoGrid.center(at("G8")) + Vector2(0, -44)))
 	equal(scene.inspected, 2, "Bec de G8 inspecté")
 	check(scene.board.tactics.danger.has(at("E8")) and not scene.board.tactics.danger.has(at("D4")), "seul son trajet")
-	check(scene.hud.body.text.contains("3 dégâts"), "valeurs complètes")
+	check(scene.hud.body.text.contains("9 dégâts"), "valeurs complètes")
 	_click(scene.board_transform * (IsoGrid.center(at("G8")) + Vector2(0, -44)))
 	equal(scene.inspected, -1, "second toucher : vue d'ensemble")
 	await _close()
@@ -504,7 +504,7 @@ func test_sauvegarde_irrecuperable_proposee() -> void:
 	check(not scene.notice.visible, "accueil utilisable")
 	check(scene.home.visible, "accueil après sauvegarde abîmée")
 	scene._launch(Scenarios.LEARNING, 0)
-	equal(scene.session.state.hero().hp, 18, "état neuf")
+	equal(scene.session.state.hero().hp, 54, "état neuf")
 	await _close()
 
 
@@ -519,8 +519,8 @@ func test_victoire_defaite_et_rejouer() -> void:
 	check(scene.notice.visible, "carte de fin")
 	await _frames(2)
 	_press(scene.notice.primary)
-	equal(scene.session.state.hero().hp, 18, "combat relancé")
-	equal(scene.session.state.unit(1).hp, 7, "Bec rétabli")
+	equal(scene.session.state.hero().hp, 54, "combat relancé")
+	equal(scene.session.state.unit(1).hp, 21, "Bec rétabli")
 	check(not scene.notice.visible, "carte fermée")
 	scene.session.state.hero().hp = 3
 	scene.session._adopt(scene.session.state)

@@ -6,13 +6,13 @@ func test_crabe_pousse_et_bloque() -> void:
 	add_enemy(s, 1, &"crabe", "D4")
 	var actions: Array[EnemyAction] = finish(s)
 	equal(actions[0].type, EnemyAction.PUSH, "pousse au contact")
-	equal(s.hero().hp, 16, "2 dégâts")
+	equal(s.hero().hp, 48, "6 dégâts")
 	equal(s.hero().cell, at("D7"), "recul de deux cases")
 	s = empty_state("D8")
 	add_enemy(s, 1, &"crabe", "D7")
 	s.obstacles[at("D9")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	finish(s)
-	equal(s.hero().hp, 12, "2 + collision 4")
+	equal(s.hero().hp, 36, "6 + collision 12")
 	equal(s.hero().cell, at("D8"), "pas de recul")
 
 
@@ -21,14 +21,14 @@ func test_heron_marque_puis_frappe() -> void:
 	var heron: UnitState = add_enemy(s, 1, &"heron", "D2")
 	equal(finish(s)[0].type, EnemyAction.MARK, "marque d'abord")
 	equal(heron.mark, at("D5"), "case actuelle")
-	equal(s.hero().hp, 18, "pas encore de dégât")
+	equal(s.hero().hp, 51, "éclaboussure de pose")
 	s.hero().cell = at("C5")
 	equal(finish(s)[0].type, EnemyAction.SLAM, "frappe la marque")
-	equal(s.hero().hp, 18, "frappe vide si l'héroïne a bougé")
+	equal(s.hero().hp, 51, "frappe vide si l'héroïne a bougé")
 	s.hero().cell = at("D5")
 	equal(finish(s)[0].type, EnemyAction.MARK, "remarque ensuite")
 	equal(finish(s)[0].type, EnemyAction.FAN, "puis frappe l'éventail")
-	equal(s.hero().hp, 15, "3 dégâts sur l'éventail")
+	equal(s.hero().hp, 39, "3 d'éclaboussure puis 9 d'éventail")
 	s = empty_state("D5")
 	add_enemy(s, 1, &"heron", "D2")
 	finish(s)
@@ -46,12 +46,12 @@ func test_lotus_bouclier() -> void:
 	add_enemy(s, 2, &"heron", "E3")
 	add_enemy(s, 3, &"lotus", "D3")
 	equal(finish(s)[2].type, EnemyAction.SHIELD, "lotus protège")
-	equal(crab.shield, 4, "bouclier renforcé")
+	equal(crab.shield, 12, "bouclier renforcé")
 	equal(s.unit(2).shield, 0, "un seul protégé")
 	var events: Array[Dictionary] = []
 	Rules.hurt(s, crab, 2, true, events)
 	equal(crab.hp, 3, "bouclier absorbe")
-	equal(crab.shield, 2, "bouclier entamé")
+	equal(crab.shield, 10, "bouclier entamé")
 	s.unit(3).hp = 1
 	Rules.hurt(s, s.unit(3), 9, true, events)
 	# Le crabe n'est plus protégé : le lotus est mort avant de reposer le bouclier.
@@ -62,7 +62,7 @@ func test_lotus_frappe_sans_allie() -> void:
 	var s: CombatState = empty_state("D5")
 	add_enemy(s, 1, &"lotus", "D4")
 	equal(finish(s)[0].type, EnemyAction.INCENSE, "trait magique")
-	equal(s.hero().hp, 16, "2 dégâts")
+	equal(s.hero().hp, 48, "6 dégâts")
 
 
 func test_vapeur_inutile_contre_les_marais() -> void:

@@ -7,8 +7,8 @@ const Icons := preload("res://scripts/view/icons.gd")
 
 var enemy_turn: bool = false
 var turn: int = 1
-var hp: int = 18
-var hp_max: int = 18
+var hp: int = 54
+var hp_max: int = 54
 var ap: int = 3
 var ap_max: int = 3
 var spend: int = 0

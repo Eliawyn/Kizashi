@@ -12,7 +12,7 @@ func test_onde_repousse() -> void:
 	var s: CombatState = empty_state("D8")
 	add_enemy(s, 1, &"cloche", "D6")
 	check(act(s, &"onde", "D6"), "Onde touche")
-	equal(s.unit(1).hp, 8, "2 dégâts")
+	equal(s.unit(1).hp, 24, "6 dégâts")
 	equal(s.unit(1).cell, at("D5"), "recul d'une case")
 	s.obstacles[at("D4")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	s.unit(1).cell = at("D5")
@@ -20,7 +20,7 @@ func test_onde_repousse() -> void:
 	s.ap = 3
 	s.revision += 1
 	check(act(s, &"onde", "D5"), "Onde bloquée")
-	equal(s.unit(1).hp, 4, "2 + collision 2")
+	equal(s.unit(1).hp, 12, "6 + collision 6")
 	equal(s.unit(1).cell, at("D5"), "pas de recul")
 
 
@@ -35,7 +35,7 @@ func test_rafale_decale_ou_dissipe() -> void:
 	var cmd: CombatCommand = CombatCommand.make(&"rafale", at("D6"), s.revision, at("C6"))
 	check(not Rules.execute(s, cmd).is_empty(), "décalage")
 	equal(s.unit(1).cell, at("C6"), "Encensoir décalé")
-	equal(s.unit(1).hp, 6, "aucun dégât")
+	equal(s.unit(1).hp, 18, "aucun dégât")
 	s.used_spells.clear()
 	s.ap = 3
 	s.revision += 1
@@ -50,7 +50,7 @@ func test_grappin_attire() -> void:
 	add_enemy(s, 1, &"bec", "D4")
 	check(reason(s, &"grappin", "D7").contains("commence"), "trop près")
 	check(act(s, &"grappin", "D4"), "Grappin")
-	equal(s.unit(1).hp, 4, "3 dégâts")
+	equal(s.unit(1).hp, 12, "9 dégâts")
 	equal(s.unit(1).cell, at("D7"), "attiré jusqu'au contact")
 
 
@@ -63,18 +63,18 @@ func test_gardien_ancre() -> void:
 	s.hero().cell = at("D4")
 	s.unit(9).cell = at("D2")
 	check(act(s, &"onde", "D2"), "Onde sur le Gardien ouvert")
-	equal(s.unit(9).hp, 14, "2 dégâts")
+	equal(s.unit(9).hp, 42, "6 dégâts")
 	equal(s.unit(9).cell, at("D2"), "il ne bouge pas")
 
 
 func test_baton_premier_coup() -> void:
 	var s: CombatState = empty_state("D8")
 	add_enemy(s, 1, &"cloche", "D7")
-	s.bonus["staff_focus"] = 1
+	s.bonus["staff_focus"] = 3
 	check(act(s, &"baton", "D7"), "premier coup")
-	equal(s.unit(1).hp, 7, "3 dégâts")
+	equal(s.unit(1).hp, 21, "9 dégâts")
 	check(act(s, &"baton", "D7"), "second coup")
-	equal(s.unit(1).hp, 5, "2 dégâts ensuite")
+	equal(s.unit(1).hp, 15, "6 dégâts ensuite")
 
 
 func test_sort_non_equipe() -> void:
@@ -90,12 +90,12 @@ func test_bec_recule_et_tire() -> void:
 	var action: EnemyAction = Planner.forecast(s).actions[0]
 	equal(action.type, EnemyAction.SHOT, "tir de recul")
 	check(action.to != at("D7"), "a reculé")
-	equal(action.amount, 3, "3 dégâts")
+	equal(action.amount, 9, "9 dégâts")
 	finish(s)
 	equal(s.unit(1).cell, action.to, "Bec a suivi son recul")
-	equal(s.hero().hp, 15, "PV après le tir")
+	equal(s.hero().hp, 45, "PV après le tir")
 	equal(Planner.forecast(s).actions[0].type, EnemyAction.SHOT, "tour suivant : tir habituel")
-	equal(Planner.forecast(s).actions[0].amount, 3, "3 dégâts")
+	equal(Planner.forecast(s).actions[0].amount, 9, "9 dégâts")
 
 
 func test_garde_de_salle_relue() -> void:
@@ -106,7 +106,7 @@ func test_garde_de_salle_relue() -> void:
 	r.stage = 2
 	r.order = [Dungeons.KILN, Dungeons.MARSH]
 	check(RunRules.enter(r), "Seuil ouvert")
-	equal(r.combat.hero().shield, 1, "bouclier de salle")
+	equal(r.combat.hero().shield, 3, "bouclier de salle")
 	equal(r.combat.hero().shield_from, -2, "source de salle")
 	var copy: CombatState = CombatState.from_dict(r.combat.to_dict())
 	check(copy != null, "combat relu")

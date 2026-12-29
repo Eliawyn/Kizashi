@@ -4,9 +4,9 @@ extends "res://tests/suite_base.gd"
 func test_etat_initial() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
 	equal(s.hero().cell, at("D8"), "héroïne")
-	equal(s.hero().hp, 18, "PV héroïne")
+	equal(s.hero().hp, 54, "PV héroïne")
 	equal(s.unit(1).cell, at("D2"), "Bec")
-	equal(s.unit(1).hp, 7, "PV Bec")
+	equal(s.unit(1).hp, 21, "PV Bec")
 	equal(s.terrain, {at("D5"): CombatState.FIRE}, "sol ardent")
 	equal(s.ap, 3, "PA")
 	for name: String in ["B3", "C4", "E6", "F7"]:
@@ -53,7 +53,7 @@ func test_baton() -> void:
 	check(reason(s, &"baton", "C8").begins_with("Aucun ennemi"), "case vide")
 	check(act(s, &"baton", "D7"), "premier coup")
 	check(act(s, &"baton", "D7"), "second coup : le bâton se répète")
-	equal(s.unit(1).hp, 6, "2 + 2 dégâts")
+	equal(s.unit(1).hp, 18, "6 + 6 dégâts")
 	equal(s.ap, 1, "1 PA par coup")
 
 
@@ -63,12 +63,12 @@ func test_resistances_et_minimum_zero() -> void:
 	bell.res_phys = 1
 	bell.res_mag = 5
 	act(s, &"baton", "D7")
-	equal(bell.hp, 9, "physique 2 - 1")
+	equal(bell.hp, 25, "physique 6 - 1")
 	act(s, &"braise", "D7")
-	equal(bell.hp, 9, "magique 4 - 5 ne soigne pas")
+	equal(bell.hp, 18, "magique 12 - 5")
 	s.hero().res_phys = 2
 	finish(s)
-	equal(s.hero().hp, 17, "charge 3 - 2")
+	equal(s.hero().hp, 47, "charge 9 - 2")
 
 
 func test_sorts_portee_ligne_et_cible() -> void:
@@ -128,7 +128,7 @@ func test_reaction_sous_une_unite() -> void:
 	var bell: UnitState = add_enemy(s, 1, &"cloche", "D6")
 	s.terrain[at("D6")] = CombatState.WATER
 	act(s, &"braise", "D6")
-	equal(bell.hp, 6, "dégâts directs une seule fois")
+	equal(bell.hp, 18, "dégâts directs une seule fois")
 	equal(s.terrain[at("D6")], CombatState.STEAM, "vapeur sous l'unité")
 	var plain: CombatState = empty_state("D8")
 	add_enemy(plain, 1, &"cloche", "D6")
@@ -162,7 +162,7 @@ func test_terrain_sans_degats_passifs() -> void:
 	s.terrain[at("D7")] = CombatState.FIRE
 	act(s, &"pas", "D7")
 	finish(s)
-	equal(s.hero().hp, 18, "aucun dégât du feu au sol")
+	equal(s.hero().hp, 54, "aucun dégât du feu au sol")
 	equal(s.terrain[at("D7")], CombatState.FIRE, "le feu reste")
 
 
@@ -171,8 +171,8 @@ func test_ordre_braise_puis_onde_a_4_pa() -> void:
 	check(act(s, &"braise", "D2"), "Braise")
 	check(act(s, &"onde", "D5"), "Onde")
 	finish(s)
-	equal(s.unit(1).hp, 3, "PV du Bec")
-	equal(s.hero().hp, 18, "PV héroïne")
+	equal(s.unit(1).hp, 9, "PV du Bec")
+	equal(s.hero().hp, 51, "étincelle de repli après la vapeur")
 	var inverse: CombatState = Scenarios.build(Scenarios.LEARNING, 4)
 	act(inverse, &"onde", "D5")
 	check(reason(inverse, &"braise", "D2").contains("Ligne coupée en D5 par la vapeur"), "ordre inverse")

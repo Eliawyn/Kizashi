@@ -30,18 +30,18 @@ func test_bonus_durees_et_double_attribution() -> void:
 	equal(r.phase, RunState.ROOM_BONUS, "bonus de salle")
 	check(RunRules.choose_bonus(r, "ember_damage"), "braise prise")
 	check(not RunRules.choose_bonus(r, "wave_range"), "second choix refusé")
-	equal(Rules.skill_damage(r.combat, CombatCommand.EMBER), 5, "braise renforcée")
+	equal(Rules.skill_damage(r.combat, CombatCommand.EMBER), 15, "braise renforcée")
 	_win(r)
 	equal(r.phase, RunState.EXIT_BONUS, "bonus de sortie")
 	r.hp = 10
 	r.combat = null
 	check(RunRules.choose_bonus(r, "hero_hp"), "PV pris")
-	equal(r.hp_max(), 20, "maximum relevé")
-	equal(r.hp, 12, "soin de 2")
+	equal(r.hp_max(), 60, "maximum relevé")
+	equal(r.hp, 16, "soin de 6")
 	RunRules.enter(r)
 	check(not r.combat.bonus.has("ember_damage"), "bonus de donjon oublié")
-	equal(r.combat.hero().hp_max, 20, "PV de run conservés")
-	equal(Rules.skill_damage(r.combat, CombatCommand.STAFF), 2, "bâton inchangé")
+	equal(r.combat.hero().hp_max, 60, "PV de run conservés")
+	equal(Rules.skill_damage(r.combat, CombatCommand.STAFF), 6, "bâton inchangé")
 
 
 func test_defaite_mene_au_bilan() -> void:

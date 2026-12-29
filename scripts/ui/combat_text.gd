@@ -113,6 +113,24 @@ static func _direct_effects(s: CombatState, p: Preview) -> Array[String]:
 				var hit: UnitState = s.unit(event["unit"])
 				if hit != null:
 					lines.append("Collision sur %s : %d." % [hit.display_name(), int(event["amount"])])
+			&"status":
+				var marked: UnitState = s.unit(event["unit"])
+				if marked != null:
+					lines.append("%s : %s %d, %d activation%s." % [marked.display_name(),
+						str(event["kind"]), int(event["power"]), int(event["left"]),
+						"" if int(event["left"]) == 1 else "s"])
+			&"armor":
+				lines.append("Armure %d." % int(event["value"]))
+			&"heal":
+				lines.append("Soin %d, %d PV." % [int(event["amount"]), int(event["hp"])])
+			&"tree_grow":
+				lines.append("Arbre en %s, %d PV." % [IsoGrid.cell_name(event["cell"]), int(event["hp"])])
+			&"tree":
+				lines.append("Arbre en %s : %d PV." % [IsoGrid.cell_name(event["cell"]), int(event["hp"])])
+			&"tree_fall":
+				lines.append("Arbre détruit en %s." % IsoGrid.cell_name(event["cell"]))
+			&"tree_refuse":
+				lines.append("Arbre refusé en %s : %s." % [IsoGrid.cell_name(event["cell"]), str(event["reason"])])
 	if lines.is_empty() and p.command.skill in CombatCommand.SPELLS:
 		lines.append("Aucun effet au sol : l'élément est déjà là.")
 	return lines
@@ -126,6 +144,11 @@ static func inspect(s: CombatState, id: int, f: Forecast) -> Dictionary:
 		var lines_hero: Array[String] = [armor, "%d PA sur %d ce tour-ci." % [s.ap, s.ap_max]]
 		if u.shield > 0:
 			lines_hero.append("Bouclier %d." % u.shield)
+		if u.armor > 0:
+			lines_hero.append("Armure %d." % u.armor)
+		lines_hero.append_array(_status_lines(u))
+		if u.freeze_left > 0:
+			lines_hero.append("Gel : le premier Pas payant coûte 1 PA de plus.")
 		var bonus: String = _bonus_text(s)
 		if bonus != "":
 			lines_hero.append(bonus)
@@ -140,10 +163,25 @@ static func inspect(s: CombatState, id: int, f: Forecast) -> Dictionary:
 		lines.append(habits)
 	if u.shield > 0:
 		lines.append("Bouclier %d." % u.shield)
+	lines.append_array(_status_lines(u))
 	if s.is_sealed(u):
 		lines.append(Rules.seal_reason(s))
 	lines.append(armor)
 	return _entry(title, lines)
+
+
+static func _status_lines(u: UnitState) -> Array[String]:
+	var lines: Array[String] = []
+	if u.poison_left > 0:
+		lines.append("Poison %d, %d activation%s, prochaine pulsation %d." % [
+			u.poison, u.poison_left, "" if u.poison_left == 1 else "s", u.poison])
+	if u.burn_left > 0:
+		lines.append("Brûlure %d, %d activation%s, prochaine pulsation %d." % [
+			u.burn, u.burn_left, "" if u.burn_left == 1 else "s", u.burn])
+	if u.freeze_left > 0:
+		lines.append("Gel %d, %d activation%s, prochaine pulsation %d." % [
+			u.freeze, u.freeze_left, "" if u.freeze_left == 1 else "s", u.freeze])
+	return lines
 
 
 static func _bonus_text(s: CombatState) -> String:

@@ -7,7 +7,7 @@ const CombatState := preload("res://scripts/core/combat_state.gd")
 const RunState := preload("res://scripts/core/run_state.gd")
 const MetaState := preload("res://scripts/core/meta_state.gd")
 
-const VERSION: int = 4
+const VERSION: int = 5
 const FILE_NAME: String = "kizashi_combat.json"
 
 const NONE: StringName = &"aucune"
@@ -40,7 +40,8 @@ func backup_path() -> String:
 func write(training: CombatState, guide: Dictionary, run: RunState = null, meta: MetaState = null) -> bool:
 	var progression: MetaState = meta if meta != null else MetaState.empty()
 	var body: Dictionary = {
-		"version": VERSION, "combat": training.to_dict() if training != null else null,
+		"version": VERSION, "scaled_e": true,
+		"combat": training.to_dict() if training != null else null,
 		"run": run.to_dict() if run != null else null,
 		"progression": {"guide": guide, "meta": progression.to_dict()},
 	}
@@ -100,6 +101,8 @@ func _read(path: String) -> Dictionary:
 		_migrate_v2(body)
 	elif int(version) == 3:
 		_migrate_v3(body)
+	elif int(version) == 4:
+		_migrate_v4(body)
 	elif int(version) != VERSION:
 		return {}
 	if not body.has("combat") or not body.has("run"):
@@ -185,4 +188,43 @@ func _migrate_v3(body: Dictionary) -> void:
 		meta["equipped"] = equipped
 		meta["budget"] = int(meta.get("budget", 8))
 		meta["migrated_d"] = true
+	body["version"] = 4
+	_migrate_v4(body)
+
+
+## Échelle E : PV, boucliers et bonus de PV ×3, une seule fois.
+func _migrate_v4(body: Dictionary) -> void:
+	if body.get("scaled_e") == true:
+		body["version"] = VERSION
+		return
+	_scale_combat(body.get("combat"))
+	if body.get("run") is Dictionary:
+		var run: Dictionary = body["run"]
+		if CombatState.is_whole(run.get("hp")):
+			run["hp"] = int(run["hp"]) * 3
+		if CombatState.is_whole(run.get("tree_hp")):
+			run["tree_hp"] = int(run["tree_hp"]) * 3
+		_scale_combat(run.get("combat"))
+		if run.get("results") is Array:
+			for entry: Variant in run["results"]:
+				if entry is Dictionary and CombatState.is_whole((entry as Dictionary).get("hp")):
+					(entry as Dictionary)["hp"] = int(entry["hp"]) * 3
+	body["scaled_e"] = true
 	body["version"] = VERSION
+
+
+func _scale_combat(raw: Variant) -> void:
+	if not raw is Dictionary:
+		return
+	var combat: Dictionary = raw
+	if combat.get("units") is Array:
+		for entry: Variant in combat["units"]:
+			if not entry is Dictionary:
+				continue
+			var unit: Dictionary = entry
+			if CombatState.is_whole(unit.get("hp")):
+				unit["hp"] = int(unit["hp"]) * 3
+			if CombatState.is_whole(unit.get("hp_max")):
+				unit["hp_max"] = int(unit["hp_max"]) * 3
+			if CombatState.is_whole(unit.get("shield")):
+				unit["shield"] = int(unit["shield"]) * 3

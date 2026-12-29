@@ -32,7 +32,7 @@ static func present(action: EnemyAction, level: int) -> Dictionary:
 	if action.type == EnemyAction.SEALED:
 		view["icon"] = action.type
 		view["short"] = type_label(action.type)
-		view["long"] = "Scellé : il n'agit pas et rien ne le blesse."
+		view["long"] = "Scellé : invulnérable, il annonce puis frappe."
 		return view
 	if level <= 0:
 		return view
@@ -101,6 +101,16 @@ static func type_label(type: StringName) -> String:
 			return "Bouclier"
 		EnemyAction.SEALED:
 			return "Scellé"
+		EnemyAction.SPARK:
+			return "Étincelle"
+		EnemyAction.SPORES:
+			return "Spores"
+		EnemyAction.JET:
+			return "Jet"
+		EnemyAction.EARTH:
+			return "Terre"
+		EnemyAction.SMASH:
+			return "Brise"
 	return "Attend"
 
 
@@ -108,7 +118,8 @@ static func _tone(type: StringName) -> StringName:
 	match type:
 		EnemyAction.SHOT, EnemyAction.CHARGE, EnemyAction.STRIKE, EnemyAction.PUSH, \
 		EnemyAction.MARK, EnemyAction.SLAM, EnemyAction.CROSS, EnemyAction.RING, EnemyAction.FAN, \
-		EnemyAction.FISSURE, EnemyAction.HEAVY, EnemyAction.INCENSE:
+		EnemyAction.FISSURE, EnemyAction.HEAVY, EnemyAction.INCENSE, EnemyAction.SPARK, \
+		EnemyAction.SPORES, EnemyAction.JET, EnemyAction.EARTH, EnemyAction.SMASH:
 			return TONE_THREAT
 		EnemyAction.HEAL, EnemyAction.SHIELD:
 			return TONE_HEAL

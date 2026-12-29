@@ -10,7 +10,17 @@ const EMBER: StringName = &"braise"
 const WAVE: StringName = &"onde"
 const GUST: StringName = &"rafale"
 const HOOK: StringName = &"grappin"
-const SPELLS: Array[StringName] = [EMBER, WAVE, GUST, HOOK]
+const MENHIR: StringName = &"menhir"
+const RUBBLE: StringName = &"eboulis"
+const BLAZE: StringName = &"brasier"
+const SPORES: StringName = &"spores"
+const FROST: StringName = &"givre"
+const RAIN: StringName = &"averse"
+const KATANA: StringName = &"katana"
+const NAGINATA: StringName = &"naginata"
+const MALLET: StringName = &"maillet"
+const SPELLS: Array[StringName] = [EMBER, WAVE, GUST, HOOK, MENHIR, RUBBLE, BLAZE, SPORES, FROST, RAIN]
+const WEAPONS: Array[StringName] = [STAFF, KATANA, NAGINATA, MALLET]
 const ALL: Array[StringName] = [MOVE, STAFF, EMBER, WAVE]
 const LOADOUT: Array[StringName] = [MOVE, STAFF]
 
@@ -43,8 +53,32 @@ static func label(p_skill: StringName) -> String:
 			return "Rafale"
 		HOOK:
 			return "Grappin"
+		MENHIR:
+			return "Menhir"
+		RUBBLE:
+			return "Éboulis"
+		BLAZE:
+			return "Brasier"
+		SPORES:
+			return "Spores"
+		FROST:
+			return "Givre"
+		RAIN:
+			return "Averse"
+		KATANA:
+			return "Katana"
+		NAGINATA:
+			return "Naginata"
+		MALLET:
+			return "Maillet"
 	return ""
 
 
 static func stamp(p_skill: StringName) -> String:
+	if p_skill in [KATANA, NAGINATA, MALLET]:
+		return "kizashi_e/weapon_%s.png" % String(p_skill)
+	if p_skill in [MENHIR, RUBBLE, BLAZE, SPORES, FROST, RAIN]:
+		return "kizashi_e/spell_%s.png" % String(p_skill)
+	if p_skill == STAFF:
+		return "shared/spell_baton.png"
 	return "shared/spell_%s.png" % String(p_skill)

@@ -18,6 +18,11 @@ const FISSURE: StringName = &"fissure"
 const HEAVY: StringName = &"lourd"
 const INCENSE: StringName = &"encens"
 const SEALED: StringName = &"scelle"
+const SPARK: StringName = &"etincelle"
+const SPORES: StringName = &"spores"
+const JET: StringName = &"jet"
+const EARTH: StringName = &"terre"
+const SMASH: StringName = &"brise"
 
 var unit_id: int = 0
 var family: StringName = &""
@@ -42,7 +47,8 @@ var delayed: bool = false
 
 
 func is_threat() -> bool:
-	return type in [SHOT, CHARGE, STRIKE, PUSH, SLAM, CROSS, RING, FAN, FISSURE, HEAVY, INCENSE]
+	return type in [SHOT, CHARGE, STRIKE, PUSH, SLAM, CROSS, RING, FAN, FISSURE, HEAVY, INCENSE,
+		SPARK, SPORES, JET, EARTH, SMASH]
 
 
 ## Frappe annoncée à un tour précédent : son danger est déjà connu de tous.

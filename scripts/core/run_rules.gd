@@ -46,7 +46,7 @@ static func finish_combat(r: RunState) -> bool:
 	var won: bool = r.combat.phase == CombatState.VICTORY
 	r.hp = r.combat.hero().hp
 	if won and int(r.talent_bonus.get("v3", 0)) > 0 and not r.v3_used:
-		r.hp = mini(r.hp_max(), r.hp + 2)
+		r.hp = mini(r.hp_max(), r.hp + 6)
 		r.v3_used = true
 	if r.combat.flag("v5") > 0:
 		r.v5_used = true
@@ -125,12 +125,13 @@ static func _open_room(r: RunState) -> void:
 	hero.hp = r.hp
 	r.combat.bonus = r.active_bonus()
 	r.combat.spells = r.spells.duplicate()
+	r.combat.weapon = r.weapon
 	if int(r.combat.bonus.get("room_shield", 0)) > 0:
 		hero.shield = regles.bonus_room_shield
 		hero.shield_from = -2
 		r.combat.room_shield = true
 	if int(r.combat.bonus.get("v2", 0)) > 0:
-		hero.shield = maxi(hero.shield, 2)
+		hero.shield = maxi(hero.shield, 6)
 		hero.shield_from = -2
 	if r.v5_used:
 		r.combat.set_flag("v5", 1)

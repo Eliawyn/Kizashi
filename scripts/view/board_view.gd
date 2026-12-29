@@ -141,9 +141,15 @@ func _sync_rocks(s: CombatState) -> void:
 			_rocks[cell].queue_free()
 			_rocks.erase(cell)
 	for cell: Vector2i in s.obstacles:
+		var kind: StringName = &"rocher"
+		if StringName(str(s.obstacles[cell].get("kind", ""))) == &"arbre":
+			kind = &"arbre_abime" if int(s.obstacles[cell].get("hp", 12)) <= 6 else &"arbre"
+		if _rocks.has(cell) and _rocks[cell].kind != kind:
+			_rocks[cell].queue_free()
+			_rocks.erase(cell)
 		if not _rocks.has(cell):
 			var index: int = IsoGrid.reading_index(cell)
-			_rocks[cell] = _spawn(ROCK_ID + index, &"rocher", cell, index % 5)
+			_rocks[cell] = _spawn(ROCK_ID + index, kind, cell, index % 5)
 
 
 ## Les ennemis regardent la cible connue de tous, jamais leur intention cachée.

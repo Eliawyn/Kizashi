@@ -19,7 +19,7 @@ const BONUSES: Array[String] = ["ember_damage", "wave_range", "staff_damage", "s
 	"gust_range", "hook_damage", "room_shield", "wave_push", "hook_range", "hook_pull",
 	"gust_push", "impact_bonus", "splash_bonus", "fracture", "s1", "s5",
 	"v2", "v4", "p1", "p2", "p3", "p4", "p5", "m1", "m2", "m3", "m4", "m5",
-	"s2", "s3", "s4", "s6"]
+	"s2", "s3", "s4", "s6", "h1", "h2", "a0", "a1", "a2", "a3", "t1", "t2", "t3", "t4", "w4"]
 const DEFAULT_SPELLS: Array[StringName] = [&"braise", &"onde"]
 
 var scenario: StringName = &""
@@ -66,6 +66,12 @@ var visit: int = 0
 var place_seed: int = 0
 ## Dernier rapport de tirage, pour le mode test. Non requis à la reprise.
 var spawn_report: Dictionary = {}
+var weapon: StringName = &"baton"
+var steam_linger: Dictionary = {}
+var wave2_spawned: bool = false
+var guardian_open_announced: bool = false
+var moved_ids: Array[int] = []
+var p4_remain: int = 0
 
 
 func clone() -> CombatState:
@@ -99,6 +105,12 @@ func clone() -> CombatState:
 	copy.visit = visit
 	copy.place_seed = place_seed
 	copy.spawn_report = spawn_report.duplicate(true)
+	copy.weapon = weapon
+	copy.steam_linger = steam_linger.duplicate()
+	copy.wave2_spawned = wave2_spawned
+	copy.guardian_open_announced = guardian_open_announced
+	copy.moved_ids = moved_ids.duplicate()
+	copy.p4_remain = p4_remain
 	return copy
 
 
@@ -166,9 +178,12 @@ func set_flag(key: String, value: int) -> void:
 
 
 func reset_turn_flags() -> void:
-	for key: String in ["m1_cells", "m3", "m4_ap", "m4", "p2", "p3", "p5_turn", "s3_id", "s4", "fracture_used"]:
+	for key: String in ["m1_cells", "m3", "m4_ap", "m4", "p2", "p3", "p5_turn", "s3_id", "s4",
+			"fracture_used", "gel_paid", "h1", "h2", "a0", "a1_steam", "a1_tree", "a1_hook", "a3", "w4"]:
 		flags.erase(key)
 	bonus.erase("fracture_used")
+	moved_ids.clear()
+	p4_remain = 0
 
 
 ## Nom court, avec la case quand plusieurs ennemis portent le même.
@@ -206,11 +221,15 @@ func to_dict() -> Dictionary:
 	var blocks: Array[Dictionary] = []
 	for cell: Vector2i in _sorted_cells(obstacles):
 		var o: Dictionary = obstacles[cell]
-		blocks.append({
+		var block: Dictionary = {
 			"cell": [cell.x, cell.y], "kind": String(o["kind"]),
 			"blocks_move": o["blocks_move"], "blocks_sight": o["blocks_sight"],
 			"destructible": o["destructible"],
-		})
+		}
+		if o.has("hp"):
+			block["hp"] = int(o["hp"])
+			block["hp_max"] = int(o.get("hp_max", o["hp"]))
+		blocks.append(block)
 	var known: Dictionary = {}
 	for family: StringName in knowledge:
 		known[String(family)] = int(knowledge[family])
@@ -234,7 +253,17 @@ func to_dict() -> Dictionary:
 		"flags": flags.duplicate(), "spawn_seed": str(spawn_seed), "spawn_assign": spawn_assign.duplicate(),
 		"wave_waiting": wave_waiting, "wave_waits": wave_waits, "visit": visit,
 		"pending_cells": _pending_list(), "place_seed": str(place_seed),
+		"weapon": String(weapon), "wave2_spawned": wave2_spawned,
+		"guardian_open_announced": guardian_open_announced, "moved_ids": moved_ids.duplicate(),
+		"p4_remain": p4_remain, "steam_linger": _linger_list(),
 	}
+
+
+func _linger_list() -> Array:
+	var list: Array = []
+	for cell: Vector2i in _sorted_cells(steam_linger):
+		list.append({"cell": [cell.x, cell.y], "left": int(steam_linger[cell])})
+	return list
 
 
 func _pending_list() -> Array:
@@ -288,7 +317,8 @@ static func from_dict(data: Dictionary) -> CombatState:
 	if s.turn < 1 or s.ap_max < 1 or s.ap < 0 or s.ap > s.ap_max or s.revision < 0:
 		return null
 	for spell: Variant in data["used_spells"]:
-		if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin"]:
+		if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin",
+				"menhir", "eboulis", "brasier", "spores", "givre", "averse"]:
 			return null
 		s.used_spells.append(StringName(str(spell)))
 	if data.has("spells"):
@@ -297,7 +327,8 @@ static func from_dict(data: Dictionary) -> CombatState:
 			return null
 		s.spells.clear()
 		for spell: Variant in data["spells"]:
-			if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin"] \
+			if not spell is String or not str(spell) in ["braise", "onde", "rafale", "grappin",
+					"menhir", "eboulis", "brasier", "spores", "givre", "averse"] \
 					or StringName(str(spell)) in s.spells:
 				return null
 			s.spells.append(StringName(str(spell)))
@@ -313,10 +344,14 @@ static func from_dict(data: Dictionary) -> CombatState:
 		for flag: String in ["blocks_move", "blocks_sight", "destructible"]:
 			if not o.get(flag) is bool:
 				return null
-		s.obstacles[cell] = {
+		var block: Dictionary = {
 			"kind": StringName(str(o.get("kind", "rocher"))), "blocks_move": bool(o["blocks_move"]),
 			"blocks_sight": bool(o["blocks_sight"]), "destructible": bool(o["destructible"]),
 		}
+		if is_whole(o.get("hp", null)):
+			block["hp"] = int(o["hp"])
+			block["hp_max"] = int(o.get("hp_max", o["hp"]))
+		s.obstacles[cell] = block
 	for entry: Variant in data["terrain"]:
 		var cell: Vector2i = _read_cell(entry)
 		if cell == IsoGrid.INVALID or s.terrain.has(cell):
@@ -360,6 +395,23 @@ static func from_dict(data: Dictionary) -> CombatState:
 		for raw: Variant in data["pending_cells"]:
 			if raw is Array and (raw as Array).size() == 2:
 				s.pending_cells.append(Vector2i(int(raw[0]), int(raw[1])))
+	if data.get("weapon") is String and StringName(str(data["weapon"])) in [&"baton", &"katana", &"naginata", &"maillet"]:
+		s.weapon = StringName(str(data["weapon"]))
+	if data.get("wave2_spawned") is bool:
+		s.wave2_spawned = data["wave2_spawned"]
+	if data.get("guardian_open_announced") is bool:
+		s.guardian_open_announced = data["guardian_open_announced"]
+	if data.get("moved_ids") is Array:
+		for raw: Variant in data["moved_ids"]:
+			if is_whole(raw):
+				s.moved_ids.append(int(raw))
+	if is_whole(data.get("p4_remain", 0)):
+		s.p4_remain = int(data.get("p4_remain", 0))
+	if data.get("steam_linger") is Array:
+		for entry: Variant in data["steam_linger"]:
+			var cell: Vector2i = _read_cell(entry)
+			if cell != IsoGrid.INVALID and is_whole((entry as Dictionary).get("left")):
+				s.steam_linger[cell] = int(entry["left"])
 	return s
 
 
@@ -440,6 +492,26 @@ static func _read_units(s: CombatState, list: Array) -> bool:
 			u.cooldown = (d["cooldown"] as Dictionary).duplicate()
 		if CombatState.is_whole(d.get("burn", 0)):
 			u.burn = int(d.get("burn", 0))
+		if CombatState.is_whole(d.get("burn_left", 0)):
+			u.burn_left = int(d.get("burn_left", 0))
+		elif u.burn > 0:
+			u.burn_left = 1
+		if CombatState.is_whole(d.get("poison", 0)):
+			u.poison = int(d.get("poison", 0))
+		if CombatState.is_whole(d.get("poison_left", 0)):
+			u.poison_left = int(d.get("poison_left", 0))
+		if CombatState.is_whole(d.get("freeze", 0)):
+			u.freeze = int(d.get("freeze", 0))
+		if CombatState.is_whole(d.get("freeze_left", 0)):
+			u.freeze_left = int(d.get("freeze_left", 0))
+		if CombatState.is_whole(d.get("armor", 0)):
+			u.armor = int(d.get("armor", 0))
+		if CombatState.is_whole(d.get("status_source", -1)):
+			u.status_source = int(d.get("status_source", -1))
+		if CombatState.is_whole(d.get("status_tick", -1)):
+			u.status_tick = int(d.get("status_tick", -1))
+		if d.get("status_phase") is String:
+			u.status_phase = StringName(str(d["status_phase"]))
 		if d.get("charge_from") is Array and (d["charge_from"] as Array).size() == 2:
 			u.charge_from = Vector2i(int(d["charge_from"][0]), int(d["charge_from"][1]))
 		if d.get("extra_cells") is Array:
@@ -464,7 +536,7 @@ static func _read_units(s: CombatState, list: Array) -> bool:
 	var expected: StringName = PLAYER
 	if h.hp == 0:
 		expected = DEFEAT
-	elif s.enemies().is_empty():
+	elif s.enemies().is_empty() or (s.waves_total > 0 and s.unit(9) == null):
 		expected = VICTORY
 	return s.phase == expected
 

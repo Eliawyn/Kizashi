@@ -17,6 +17,8 @@ const PAINTERS: Dictionary = {
 	&"feu": preload("res://scripts/view/painters/flamme.gd"),
 	&"eau": preload("res://scripts/view/painters/flaque.gd"),
 	&"vapeur": preload("res://scripts/view/painters/vapeur.gd"),
+	&"arbre": preload("res://scripts/view/painters/arbre.gd"),
+	&"arbre_abime": preload("res://scripts/view/painters/arbre.gd"),
 }
 ## Visuels dessinés tournés vers la droite de l'écran ; les autres regardent à gauche.
 const FACES_RIGHT: Array[StringName] = [&"heroine"]

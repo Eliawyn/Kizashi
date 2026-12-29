@@ -6,6 +6,7 @@ const UnitState := preload("res://scripts/core/unit_state.gd")
 const Rules := preload("res://scripts/core/combat_rules.gd")
 const Scenarios := preload("res://scripts/core/scenarios.gd")
 const IsoGrid := preload("res://scripts/core/iso_grid.gd")
+const CombatCommand := preload("res://scripts/core/combat_command.gd")
 
 const MAX_ENUM: int = 720
 
@@ -62,7 +63,7 @@ static func assign_room(s: CombatState, place: StringName, room: int, seed: int,
 
 
 static func choose(s: CombatState, units: Array[Dictionary], starts: Array[Vector2i],
-		historical: Array, seed: int, check_opening: bool) -> Dictionary:
+		historical: Array, seed: int, check_opening: bool, calendar: bool = false) -> Dictionary:
 	var free: Array[Vector2i] = _free_starts(s, starts)
 	var ordered: Array[Dictionary] = units.duplicate()
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["id"]) < int(b["id"]))
@@ -81,9 +82,17 @@ static func choose(s: CombatState, units: Array[Dictionary], starts: Array[Vecto
 				break
 		else:
 			rejected.append(reason)
+	if picked.is_empty() and calendar:
+		for combo: Array in assignments:
+			var placed: Array[Dictionary] = _bind(ordered, combo)
+			if _reject(s, placed, false, true) == "":
+				picked = placed
+				break
 	if picked.is_empty():
 		var fallback: Array[Dictionary] = _historical(ordered, historical)
 		if _reject(s, fallback, check_opening) == "":
+			picked = fallback
+		elif calendar and _reject(s, fallback, false, true) == "":
 			picked = fallback
 		elif OS.is_debug_build():
 			push_warning("Placement impossible %s graine %d : %s" % [s.scenario, seed, ", ".join(rejected.slice(0, 6))])
@@ -112,7 +121,7 @@ static func place_wave(s: CombatState, events: Array[Dictionary]) -> bool:
 	s.spawn_seed = seed
 	var saved_ap: int = s.ap
 	s.ap = s.ap_max
-	var report: Dictionary = choose(s, units, starts, historical, seed, true)
+	var report: Dictionary = choose(s, units, starts, historical, seed, true, s.turn >= 5)
 	s.ap = saved_ap
 	s.spawn_report = report
 	var placed: Array[Dictionary] = report.get("placed", [])
@@ -167,11 +176,12 @@ static func CombatCommandMove() -> StringName:
 
 static func _survives(s: CombatState, Planner) -> bool:
 	var before: int = s.hero().hp
-	var forecast = Planner.forecast(s)
+	var forecast = Planner.forecast(s, false)
 	return forecast.state.hero().hp >= before
 
 
-static func _reject(s: CombatState, placed: Array[Dictionary], check_opening: bool) -> String:
+static func _reject(s: CombatState, placed: Array[Dictionary], check_opening: bool,
+		need_link: bool = false) -> String:
 	if placed.is_empty():
 		return "aucune affectation"
 	var seen: Dictionary = {}
@@ -184,7 +194,7 @@ static func _reject(s: CombatState, placed: Array[Dictionary], check_opening: bo
 		if s.obstacles.has(cell) and bool(s.obstacles[cell]["blocks_move"]):
 			return "rocher"
 		seen[cell] = true
-	if not check_opening:
+	if not check_opening and not need_link:
 		return ""
 	var copy: CombatState = s.clone()
 	for entry: Dictionary in placed:
@@ -194,9 +204,24 @@ static func _reject(s: CombatState, placed: Array[Dictionary], check_opening: bo
 			copy.unit(int(entry["id"])).cell = entry["cell"]
 	if not _connected(copy):
 		return "ennemi enfermé"
-	if not opening_ok(copy):
+	if check_opening and not opening_ok(copy):
 		return "ouverture sans réponse sûre"
+	if need_link and not _has_response(copy):
+		return "aucune réponse aux renforts"
 	return ""
+
+
+static func _has_response(s: CombatState) -> bool:
+	var hero: UnitState = s.hero()
+	if hero == null or hero.hp <= 0:
+		return false
+	var copy: CombatState = s.clone()
+	copy.ap = copy.ap_max
+	for skill: StringName in copy.spells:
+		if not Rules.valid_cells(copy, skill).is_empty():
+			return true
+	return not Rules.valid_cells(copy, CombatCommand.STAFF).is_empty() \
+		or not Rules.valid_cells(copy, CombatCommand.MOVE).is_empty()
 
 
 static func _free_starts(s: CombatState, starts: Array[Vector2i]) -> Array[Vector2i]:

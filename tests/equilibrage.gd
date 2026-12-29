@@ -32,7 +32,7 @@ func _run() -> void:
 	print("Gardien, PV d'entrée bas")
 	for first: StringName in Dungeons.CHOICES:
 		var order: Array[StringName] = [first, Dungeons.MARSH if first == Dungeons.KILN else Dungeons.KILN]
-		var low: Dictionary = _play(Dungeons.THRESHOLD, 0, order, true, 6)
+		var low: Dictionary = _play(Dungeons.THRESHOLD, 0, order, true, 18)
 		print("%s | %s | tours %d | PV %d" % [first, _word(low), low["turns"], low["hp"]])
 	quit()
 
@@ -45,7 +45,7 @@ func _word(result: Dictionary) -> String:
 	return "perdue"
 
 
-func _play(place: StringName, room: int, order: Array[StringName], careful: bool, hp: int = 18) -> Dictionary:
+func _play(place: StringName, room: int, order: Array[StringName], careful: bool, hp: int = 54) -> Dictionary:
 	var s: CombatState = Dungeons.build(place, room, order, 1, 2)
 	s.hero().hp = mini(hp, s.hero().hp_max)
 	var turns: int = 0

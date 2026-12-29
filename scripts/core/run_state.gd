@@ -17,7 +17,8 @@ const PHASES: Array[StringName] = [HUB, COMBAT, ROOM_BONUS, EXIT_BONUS, REPORT]
 
 const ROOM_CHOICES: Array[String] = ["ember_damage", "wave_range", "gust_range", "hook_damage"]
 const EXIT_CHOICES: Array[String] = ["hero_hp", "staff_damage", "staff_focus", "room_shield"]
-const SPELL_CHOICES: Array[StringName] = [&"braise", &"onde", &"rafale", &"grappin"]
+const SPELL_CHOICES: Array[StringName] = [&"braise", &"onde", &"rafale", &"grappin",
+	&"menhir", &"eboulis", &"brasier", &"spores", &"givre", &"averse"]
 
 var phase: StringName = HUB
 ## Les deux donjons dans l'ordre choisi. Vide tant que l'ordre n'est pas arrêté.
@@ -52,6 +53,7 @@ var spells: Array[StringName] = [&"braise", &"onde"]
 var talent_bonus: Dictionary = {}
 var v3_used: bool = false
 var v5_used: bool = false
+var weapon: StringName = &"baton"
 
 
 func hp_max() -> int:
@@ -122,7 +124,7 @@ func to_dict() -> Dictionary:
 		"measures": measures.duplicate(),
 		"fight_families": _family_names(),
 		"spells": _spell_names(), "talent_bonus": talent_bonus.duplicate(),
-		"v3_used": v3_used, "v5_used": v5_used,
+		"v3_used": v3_used, "v5_used": v5_used, "weapon": String(weapon),
 	}
 
 
@@ -171,6 +173,8 @@ static func from_dict(data: Dictionary) -> RunState:
 		r.v3_used = data["v3_used"]
 	if data.get("v5_used") is bool:
 		r.v5_used = data["v5_used"]
+	if data.get("weapon") is String and StringName(str(data["weapon"])) in [&"baton", &"katana", &"naginata", &"maillet"]:
+		r.weapon = StringName(str(data["weapon"]))
 	r.points_gained = int(data["points_gained"])
 	r.credited = bool(data["credited"])
 	r.legacy_full = bool(data["legacy_full"])

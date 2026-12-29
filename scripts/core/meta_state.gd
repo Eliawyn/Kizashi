@@ -21,6 +21,7 @@ var levels: Dictionary = {}
 var equipped: Dictionary = {}
 var budget: int = 8
 var migrated_d: bool = false
+var weapon: String = "baton"
 ## Comparaison : intentions complètes dès le début de la prochaine salle.
 var full_intents: bool = false
 ## famille -> {met, wins}
@@ -70,7 +71,7 @@ func to_dict() -> Dictionary:
 		"points": points, "nodes": bought, "full_intents": full_intents,
 		"families": known, "achievements": earned, "measures": totals,
 		"levels": levels.duplicate(), "equipped": equipped.duplicate(),
-		"budget": budget, "migrated_d": migrated_d,
+		"budget": budget, "migrated_d": migrated_d, "weapon": weapon,
 	}
 
 
@@ -105,6 +106,8 @@ static func from_dict(data: Dictionary) -> MetaState:
 		meta.budget = maxi(1, int(data.get("budget", 8)))
 	if data.get("migrated_d") is bool:
 		meta.migrated_d = data["migrated_d"]
+	if data.get("weapon") is String and str(data["weapon"]) in ["baton", "katana", "naginata", "maillet"]:
+		meta.weapon = str(data["weapon"])
 	if not meta.migrated_d:
 		var Talents = load("res://scripts/core/talents.gd")
 		Talents.migrate_legacy(meta)

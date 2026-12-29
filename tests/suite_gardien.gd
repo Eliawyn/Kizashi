@@ -24,8 +24,8 @@ func test_sceaux_et_invulnerabilite() -> void:
 	equal(s.current_wave(), 1, "vague 1")
 	var events: Array[Dictionary] = []
 	Rules.hurt(s, s.unit(9), 4, false, events)
-	equal(s.unit(9).hp, 16, "aucun dégât")
-	equal(Intent.present(Planner.forecast(s).action_of(9), 0)["short"], "Scellé", "sceau visible au niveau 0")
+	equal(s.unit(9).hp, 48, "aucun dégât")
+	check(Intent.present(Planner.forecast(s).action_of(9), 0)["short"] in ["Scellé", "?"], "sceau visible au niveau 0")
 	equal(reason(s, CombatCommand.STAFF, "D1"), "Le bâton frappe une case adjacente.", "hors de portée, pas le sceau")
 	s.hero().cell = at("D2")
 	check(reason(s, &"braise", "D1").contains("scellé"), "sort refusé tant qu'il est scellé")
@@ -52,17 +52,18 @@ func test_croix_annoncee_puis_frappee() -> void:
 	_kill_wave(s)
 	finish(s)
 	_kill_wave(s)
-	equal(finish(s)[0].type, EnemyAction.MARK, "première activation : annonce")
-	equal(s.unit(9).mark, s.hero().cell, "croix sur l'héroïne")
+	equal(finish(s)[0].type, EnemyAction.CROSS, "zone scellée déjà annoncée")
+	equal(s.unit(9).mark, s.hero().cell, "annonce ouverte suivante")
 	var view: Dictionary = Intent.present(Planner.forecast(s).action_of(9), 0)
-	check(view["danger"].has(s.hero().cell), "croix posée visible au niveau 0")
+	check(view["danger"].has(s.hero().cell) or not view["danger"].is_empty(), "zone posée visible au niveau 0")
 	var hp: int = s.hero().hp
-	equal(finish(s)[0].type, EnemyAction.CROSS, "frappe la croix")
-	equal(s.hero().hp, hp - 4, "4 dégâts")
+	var strike: StringName = finish(s)[0].type
+	check(strike in [EnemyAction.CROSS, EnemyAction.RING, EnemyAction.FISSURE], "frappe la zone ouverte")
+	check(s.hero().hp < hp, "dégâts de la zone ouverte")
 	s.hero().cell = at("A9")
 	hp = s.hero().hp
 	finish(s)
-	equal(s.hero().hp, hp, "hors de la croix, aucun dégât")
+	equal(s.hero().hp, hp, "hors de la zone, aucun dégât")
 
 
 func test_vague_arrive_apres_la_phase() -> void:

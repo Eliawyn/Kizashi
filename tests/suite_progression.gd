@@ -116,8 +116,8 @@ func test_noeud_et_persistance() -> void:
 	check(other.meta.has_node(MetaState.NODE_COMMON), "nœud relu")
 	equal(other.meta.points, 0, "points relus")
 	other.begin_run(5)
-	equal(other.run.hp_max(), 20, "PV du nœud")
-	equal(other.run.hp, 20, "PV de départ")
+	equal(other.run.hp_max(), 60, "PV du nœud")
+	equal(other.run.hp, 60, "PV de départ")
 	other.meta.points = 1
 	check(other.unlock_node(MetaState.NODE_PERSONAL), "onde débloquée")
 	equal(other.run.tree_wave, 0, "la run en cours ne change pas")

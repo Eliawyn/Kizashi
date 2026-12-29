@@ -4,7 +4,7 @@ extends "res://tests/suite_base.gd"
 func test_fin_de_tour_sans_action() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
 	finish(s)
-	equal(s.hero().hp, 15, "PV héroïne")
+	equal(s.hero().hp, 45, "PV héroïne")
 	equal(s.turn, 2, "tour")
 	equal(s.ap, 3, "PA rendus")
 
@@ -12,9 +12,9 @@ func test_fin_de_tour_sans_action() -> void:
 func test_braise_puis_fin() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.LEARNING)
 	act(s, &"braise", "D2")
-	equal(s.unit(1).hp, 3, "PV du Bec")
+	equal(s.unit(1).hp, 9, "PV du Bec")
 	finish(s)
-	equal(s.hero().hp, 15, "PV héroïne")
+	equal(s.hero().hp, 45, "PV héroïne")
 
 
 func test_onde_remplace_tir_par_pas() -> void:
@@ -22,10 +22,10 @@ func test_onde_remplace_tir_par_pas() -> void:
 	equal(Planner.forecast(s).actions[0].type, EnemyAction.SHOT, "intention initiale")
 	act(s, &"onde", "D5")
 	var next: EnemyAction = Planner.forecast(s).actions[0]
-	equal(next.type, EnemyAction.STEP, "nouvelle intention")
+	equal(next.type, EnemyAction.SPARK, "nouvelle intention")
 	equal(next.to, at("D3"), "vers D3")
 	finish(s)
-	equal(s.hero().hp, 18, "PV héroïne")
+	equal(s.hero().hp, 51, "étincelle de repli")
 	equal(s.unit(1).cell, at("D3"), "Bec en D3")
 	equal(s.terrain, {}, "aucune vapeur au tour suivant")
 
@@ -65,7 +65,7 @@ func test_cloche_charge() -> void:
 	var a: EnemyAction = finish(s)[0]
 	equal(a.type, EnemyAction.CHARGE, "charge malgré la vapeur")
 	equal(s.unit(1).cell, at("D7"), "case précédant la cible")
-	equal(s.hero().hp, 15, "3 dégâts")
+	equal(s.hero().hp, 45, "9 dégâts")
 
 
 func test_cloche_bloquee() -> void:
@@ -89,16 +89,17 @@ func test_soin_plafonne_et_priorites() -> void:
 	var heal: EnemyAction = Planner.forecast(s).action_of(3)
 	equal(heal.target_id, 2, "plus grand nombre de PV manquants")
 	# Les deux autres agissent avant l'Encensoir ; on teste sa décision seule.
-	s.unit(2).hp = 8
+	s.unit(1).hp = 15
+	s.unit(2).hp = 24
 	equal(Planner.decide(s, s.unit(3)).target_id, 1, "égalité : identifiant")
-	equal(Planner.decide(s, s.unit(3)).amount, 2, "soin annoncé")
+	equal(Planner.decide(s, s.unit(3)).amount, 6, "soin annoncé")
 	s.units.remove_at(2)
 	s.obstacles[at("C1")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	s.obstacles[at("E1")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	s.unit(1).cell = at("D1")
 	s.unit(3).cell = at("D2")
 	finish(s)
-	equal(s.unit(1).hp, 7, "jamais au-dessus du maximum")
+	equal(s.unit(1).hp, 21, "jamais au-dessus du maximum")
 
 
 func test_soin_coupe_par_la_vapeur() -> void:
@@ -110,7 +111,7 @@ func test_soin_coupe_par_la_vapeur() -> void:
 	var opened: EnemyAction = Planner.decide(s, s.unit(2))
 	equal(opened.type, EnemyAction.HEAL, "un pas ouvre le soin")
 	equal(opened.to, at("D2"), "il entre dans la vapeur")
-	equal(opened.amount, 2, "soin ouvert")
+	equal(opened.amount, 6, "soin ouvert")
 
 
 func test_encensoir_seul_est_vaincu() -> void:
@@ -139,7 +140,7 @@ func test_encensoir_frappe_au_contact() -> void:
 	var s: CombatState = empty_state("D8")
 	add_enemy(s, 1, &"encensoir", "D7")
 	finish(s)
-	equal(s.hero().hp, 16, "2 dégâts")
+	equal(s.hero().hp, 48, "6 dégâts")
 
 
 func test_mort_avant_activation() -> void:
@@ -151,7 +152,7 @@ func test_mort_avant_activation() -> void:
 	equal(s.unit_at(at("D2")), null, "case libérée")
 	var actions: Array[EnemyAction] = finish(s)
 	equal(actions.size(), 2, "les deux autres agissent")
-	equal(s.hero().hp, 18, "pas de tir posthume")
+	equal(s.hero().hp, 54, "pas de tir posthume")
 
 
 func test_deux_ennemis_meme_case() -> void:
@@ -170,12 +171,12 @@ func test_objectif_prioritaire() -> void:
 	var s: CombatState = empty_state("D8")
 	add_enemy(s, 1, &"bec", "D2")
 	s.units.append(Scenarios.make_unit(5, &"objectif", at("A2")))
-	s.unit(5).hp_max = 9
-	s.unit(5).hp = 9
+	s.unit(5).hp_max = 27
+	s.unit(5).hp = 27
 	s.objective_id = 5
 	equal(Planner.forecast(s).actions[0].target_id, 5, "objectif vivant visé")
 	finish(s)
-	equal(s.hero().hp, 18, "héroïne épargnée")
+	equal(s.hero().hp, 54, "héroïne épargnée")
 	s.unit(5).hp = 1
 	finish(s)
 	equal(Planner.forecast(s).actions[0].target_id, 0, "objectif détruit : héroïne")
@@ -184,10 +185,10 @@ func test_objectif_prioritaire() -> void:
 func test_diagnostic_cloche_bloque_le_tir() -> void:
 	var s: CombatState = Scenarios.build(Scenarios.DIAGNOSTIC)
 	var f: Forecast = Planner.forecast(s)
-	equal(f.action_of(1).type, EnemyAction.STEP, "Bec D2 bloqué par la Cloche en D6")
+	equal(f.action_of(1).type, EnemyAction.SPARK, "Bec D2 bloqué par la Cloche en D6")
 	equal(f.action_of(2).type, EnemyAction.SHOT, "Bec G8 tire")
 	equal(f.action_of(3).type, EnemyAction.CHARGE, "la Cloche charge ensuite")
-	equal(f.state.hero().hp, 12, "18 - 3 - 3")
+	equal(f.state.hero().hp, 33, "54 - 9 - 3 - 9")
 
 
 func test_diagnostic_sans_cloche_tirs_convergents() -> void:
@@ -195,7 +196,7 @@ func test_diagnostic_sans_cloche_tirs_convergents() -> void:
 	var f: Forecast = Planner.forecast(s)
 	equal(f.action_of(1).type, EnemyAction.SHOT, "Bec D2 tire")
 	equal(f.action_of(2).type, EnemyAction.SHOT, "Bec G8 tire")
-	equal(f.state.hero().hp, 12, "deux fois 3 dégâts")
+	equal(f.state.hero().hp, 36, "deux fois 9 dégâts")
 	var counts: Dictionary = Intent.threat_counts(Intent.present_all(f, s))
 	equal(counts[at("D8")], 2, "deux menaces sur D8")
 	equal(counts[at("D4")], 1, "une menace sur la colonne D")

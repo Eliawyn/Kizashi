@@ -37,7 +37,7 @@ func test_collision_table() -> void:
 	plan = Push.preview(s, u, Vector2i(0, -1), 2, 2)
 	equal(plan["hit_id"], 2, "unité percutée")
 	equal(plan["collision"], 4, "cible")
-	equal(plan["collateral"], 2, "collatéral")
+	equal(plan["collateral"], 6, "collatéral")
 
 
 func test_marche_puis_attaque() -> void:
@@ -46,7 +46,7 @@ func test_marche_puis_attaque() -> void:
 	s.obstacles[at("B2")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	var action: EnemyAction = Planner.forecast(s).actions[0]
 	check(action.path.size() <= 2, "pas plus de 2 PM")
-	check(action.type in [EnemyAction.SHOT, EnemyAction.STEP, EnemyAction.MARK], "une action principale")
+	check(action.type in [EnemyAction.SHOT, EnemyAction.STEP, EnemyAction.MARK, EnemyAction.SPARK], "une action principale")
 	finish(s)
 	check(s.unit(1).cell != at("A2") or action.type != EnemyAction.STEP, "a pu marcher")
 
@@ -67,7 +67,7 @@ func test_onde_contre_rocher() -> void:
 	add_enemy(s, 1, &"cloche", "D6")
 	s.obstacles[at("D5")] = Scenarios.make_obstacle(&"rocher", true, true, false)
 	check(act(s, &"onde", "D6"), "Onde")
-	equal(s.unit(1).hp, 6, "2 + collision 2")
+	equal(s.unit(1).hp, 18, "6 + collision 6")
 	equal(s.unit(1).cell, at("D6"), "bloquée")
 
 
@@ -86,7 +86,7 @@ func test_arbre_budget_et_migration() -> void:
 	equal(Talents.acquired(meta, "I2"), 1, "Onde longue vers I2")
 	Talents.migrate_legacy(meta)
 	equal(Talents.acquired(meta, "V1"), 1, "migration sans doublon")
-	equal(Talents.IDS.size(), 27, "27 nœuds")
+	equal(Talents.IDS.size(), 42, "42 nœuds")
 
 
 func test_m1_couts() -> void:
@@ -164,10 +164,10 @@ func test_bec_annonce_puis_tir_puissant() -> void:
 	equal(first.type, EnemyAction.MARK, "annonce")
 	check(first.delayed, "tir puissant annoncé")
 	finish(s)
-	equal(s.hero().hp, 18, "annonce sans dégât")
+	equal(s.hero().hp, 54, "annonce sans dégât")
 	equal(Planner.forecast(s).actions[0].type, EnemyAction.HEAVY, "résolution")
 	finish(s)
-	equal(s.hero().hp, 13, "5 physiques")
+	equal(s.hero().hp, 39, "15 physiques")
 
 
 func test_hook_overlay_sans_cible() -> void:

@@ -38,8 +38,18 @@ var mp: int = 0
 var mp_max: int = 0
 ## Recharges restantes, par identifiant de compétence.
 var cooldown: Dictionary = {}
-## Brûlure : dégâts à résoudre à la fin de la prochaine activation.
+## Brûlure : puissance et activations restantes.
 var burn: int = 0
+var burn_left: int = 0
+var poison: int = 0
+var poison_left: int = 0
+var freeze: int = 0
+var freeze_left: int = 0
+var status_source: int = -1
+var status_tick: int = -1
+var status_phase: StringName = &""
+## Armure persistante de salle, héroïne seulement.
+var armor: int = 0
 ## Origine d'un tir puissant annoncé. INVALID hors préparation.
 var charge_from: Vector2i = IsoGrid.INVALID
 ## Zone secondaire du Gardien, déjà annoncée.
@@ -69,6 +79,15 @@ func clone() -> UnitState:
 	copy.mp_max = mp_max
 	copy.cooldown = cooldown.duplicate()
 	copy.burn = burn
+	copy.burn_left = burn_left
+	copy.poison = poison
+	copy.poison_left = poison_left
+	copy.freeze = freeze
+	copy.freeze_left = freeze_left
+	copy.status_source = status_source
+	copy.status_tick = status_tick
+	copy.status_phase = status_phase
+	copy.armor = armor
 	copy.charge_from = charge_from
 	copy.extra_cells = extra_cells.duplicate()
 	return copy
@@ -108,6 +127,10 @@ func to_dict() -> Dictionary:
 		"mark_kind": String(mark_kind), "mark_cells": _cells(mark_cells),
 		"delay": delay, "prev_cell": [prev_cell.x, prev_cell.y], "pattern": pattern,
 		"mp": mp, "mp_max": mp_max, "cooldown": cooldown.duplicate(), "burn": burn,
+		"burn_left": burn_left, "poison": poison, "poison_left": poison_left,
+		"freeze": freeze, "freeze_left": freeze_left, "armor": armor,
+		"status_source": status_source, "status_tick": status_tick,
+		"status_phase": String(status_phase),
 		"charge_from": [charge_from.x, charge_from.y], "extra_cells": _cells(extra_cells),
 	}
 

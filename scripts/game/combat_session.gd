@@ -152,6 +152,7 @@ func begin_run(seed: int) -> void:
 	var spells: Array[StringName] = [&"braise", &"onde"]
 	run = RunRules.begin(seed, MetaRules.tree_hp(meta), MetaRules.tree_wave(meta),
 		Talents.combat_bonus(meta, spells))
+	run.weapon = Talents.selected_weapon(meta)
 	in_run = false
 	test_override = false
 	fresh_achievements.clear()

@@ -106,7 +106,7 @@ func _bonus_text(run: RunState) -> String:
 func _spell_pick(run: RunState) -> void:
 	_picked = run.spells.duplicate()
 	var slots: int = 3 if int(run.talent_bonus.get("s6", 0)) > 0 else 2
-	note("Choisis %d sorts. Pas et Bâton restent toujours là." % slots)
+	note("Choisis %d sorts. Pas et une arme restent toujours là." % slots)
 	note(_roles(run))
 	if run.tree_wave > 0 and not &"onde" in _picked:
 		note("Onde longue est inactive tant qu'Onde n'est pas équipée.")
@@ -158,17 +158,17 @@ func _bonus_line(b: Dictionary, run: RunState) -> String:
 	var place: String = Dungeons.TITLES.get(run.place_of(int(b["stage"])), "")
 	match str(b["key"]):
 		"ember_damage":
-			return "+1 dégât de Braise · jusqu'à la fin du %s" % place
+			return "+3 dégât de Braise · jusqu'à la fin du %s" % place
 		"wave_range":
 			return "+1 portée d'Onde · jusqu'à la fin du %s" % place
 		"gust_range":
 			return "+2 portée de Rafale · jusqu'à la fin du %s" % place
 		"hook_damage":
-			return "+1 dégât de Grappin · jusqu'à la fin du %s" % place
+			return "+3 dégât de Grappin · jusqu'à la fin du %s" % place
 		"hero_hp":
-			return "+2 PV maximum · jusqu'à la fin de la run"
+			return "+6 PV maximum · jusqu'à la fin de la run"
 		"staff_damage", "staff_focus":
-			return "+1 au premier Bâton de chaque tour · jusqu'à la fin de la run"
+			return "+3 au premier Bâton de chaque tour · jusqu'à la fin de la run"
 		"room_shield":
-			return "+1 bouclier au début de chaque salle"
+			return "+3 bouclier au début de chaque salle"
 	return str(b["key"])

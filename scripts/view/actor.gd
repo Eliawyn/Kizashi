@@ -21,6 +21,8 @@ func setup(p_id: int, p_kind: StringName, variant: int = 0) -> void:
 	var painter: Painter = Catalog.make(kind)
 	if "variant" in painter:
 		painter.set("variant", variant)
+	if p_kind == &"arbre_abime" and "hurt" in painter:
+		painter.set("hurt", true)
 	body = Node2D.new()
 	add_child(body)
 	baked = Baked.new(painter)

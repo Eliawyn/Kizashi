@@ -8,6 +8,9 @@ const CombatCommand := preload("res://scripts/core/combat_command.gd")
 const IsoGrid := preload("res://scripts/core/iso_grid.gd")
 const Regles := preload("res://data/regles.gd")
 const Push := preload("res://scripts/core/push_resolver.gd")
+const Targeting := preload("res://scripts/core/targeting.gd")
+const Terrain := preload("res://scripts/core/terrain_rules.gd")
+const Status := preload("res://scripts/core/status_rules.gd")
 static var regles: Regles = load("res://data/regles.tres")
 
 ## Ordre d'égalité imposé : nord, est, sud, ouest.
@@ -31,7 +34,7 @@ static func blocks_sight(s: CombatState, cell: Vector2i) -> bool:
 ## Nom de ce qui coupe la vue sur une case, ou chaîne vide.
 static func sight_blocker(s: CombatState, cell: Vector2i) -> String:
 	if s.obstacles.has(cell) and bool(s.obstacles[cell]["blocks_sight"]):
-		return "un rocher"
+		return "un arbre" if StringName(str(s.obstacles[cell].get("kind", ""))) == &"arbre" else "un rocher"
 	if s.unit_at(cell) != null:
 		return s.unit_at(cell).display_name()
 	if s.terrain.get(cell) == CombatState.STEAM:
@@ -172,15 +175,16 @@ static func skill_damage(s: CombatState, skill: StringName) -> int:
 	if skill == CombatCommand.STAFF:
 		var focus: int = s.bonus_of("staff_focus") + s.bonus_of("staff_damage")
 		if s.bonus_of("p1") > 0:
-			focus = maxi(focus, 1)
+			focus = maxi(focus, 3)
 		if focus > 0 and not s.staff_used:
 			value += focus
 	elif skill == CombatCommand.EMBER:
 		value += s.bonus_of("ember_damage")
 	elif skill == CombatCommand.HOOK:
 		value += s.bonus_of("hook_damage")
-	if skill in [CombatCommand.EMBER, CombatCommand.WAVE] and s.bonus_of("p2") > 0 and s.flag("p2") == 0:
-		value += 1
+	if skill in [CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.MENHIR, CombatCommand.RUBBLE,
+			CombatCommand.BLAZE, CombatCommand.FROST] and s.bonus_of("p2") > 0 and s.flag("p2") == 0:
+		value += 3
 	return value
 
 
@@ -206,8 +210,15 @@ static func skill_block_reason(s: CombatState, skill: StringName) -> String:
 		return "Le combat est terminé."
 	if skill in CombatCommand.SPELLS and not skill in s.spells:
 		return "%s n'est pas équipé." % CombatCommand.label(skill)
+	if skill in CombatCommand.WEAPONS and skill != s.weapon and not (skill == CombatCommand.STAFF and s.weapon == &"baton"):
+		return "%s n'est pas l'arme équipée." % CombatCommand.label(skill)
 	if skill in s.used_spells:
 		return "%s a déjà servi ce tour-ci." % CombatCommand.label(skill)
+	if skill in [CombatCommand.KATANA, CombatCommand.NAGINATA, CombatCommand.MALLET] and s.staff_used:
+		return "%s a déjà servi ce tour-ci." % CombatCommand.label(skill)
+	var hero: UnitState = s.hero()
+	if hero != null and int(hero.cooldown.get(String(skill), 0)) > 0:
+		return "%s est en recharge." % CombatCommand.label(skill)
 	var cost: int = skill_cost(s, skill)
 	if skill == CombatCommand.MOVE and (s.flag("m3") > 0 or s.flag("m5") > 0 \
 			or (s.bonus_of("m5") > 0 and s.flag("m5_used") == 0) \
@@ -233,6 +244,8 @@ static func move_cost(s: CombatState, steps: int) -> int:
 		if s.bonus_of("m1") > 0 and walked == 2:
 			continue
 		cost += regles.move_cost
+	if s.hero() != null and s.hero().freeze_left > 0 and cost > 0 and s.flag("gel_paid") == 0:
+		cost += 1
 	return cost
 
 
@@ -261,10 +274,13 @@ static func check(s: CombatState, cmd: CombatCommand) -> Dictionary:
 	match cmd.skill:
 		CombatCommand.MOVE:
 			return _check_move(s, h, cmd.cell)
-		CombatCommand.STAFF:
-			return _check_staff(s, h, cmd.cell)
+		CombatCommand.STAFF, CombatCommand.KATANA, CombatCommand.NAGINATA, CombatCommand.MALLET:
+			return _check_weapon(s, h, cmd)
 		CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.GUST, CombatCommand.HOOK:
 			return _check_spell(s, h, cmd)
+		CombatCommand.MENHIR, CombatCommand.RUBBLE, CombatCommand.BLAZE, CombatCommand.SPORES, \
+		CombatCommand.FROST, CombatCommand.RAIN:
+			return _check_e_spell(s, h, cmd)
 	return _refuse("Action inconnue.")
 
 
@@ -296,9 +312,11 @@ static func _check_staff(s: CombatState, h: UnitState, cell: Vector2i) -> Dictio
 	if IsoGrid.manhattan(h.cell, cell) != 1:
 		return _refuse("Le bâton frappe une case adjacente.")
 	var target: UnitState = s.unit_at(cell)
-	if target == null or target.team != UnitState.TEAM_ENEMY:
+	if target == null and Terrain.tree_at(s, cell).is_empty():
 		return _refuse("Aucun ennemi sur cette case.")
-	if s.is_sealed(target):
+	if target != null and target.team != UnitState.TEAM_ENEMY:
+		return _refuse("Aucun ennemi sur cette case.")
+	if target != null and s.is_sealed(target):
 		return _refuse(seal_reason(s))
 	return _accept(regles.staff_cost, [cell])
 
@@ -317,7 +335,7 @@ static func _check_spell(s: CombatState, h: UnitState, cmd: CombatCommand) -> Di
 		var blocker: String = sight_blocker(s, cell)
 		if blocker != "":
 			return _refuse("Ligne coupée en %s par %s." % [IsoGrid.cell_name(cell), blocker])
-	if s.obstacles.has(cmd.cell):
+	if s.obstacles.has(cmd.cell) and Terrain.tree_at(s, cmd.cell).is_empty():
 		return _refuse("Un rocher occupe la case.")
 	var target: UnitState = s.unit_at(cmd.cell)
 	if target != null and target.team != UnitState.TEAM_ENEMY:
@@ -404,18 +422,13 @@ static func execute(s: CombatState, cmd: CombatCommand) -> Array[Dictionary]:
 			events.append({"type": &"move", "unit": h.id, "path": verdict["path"], "charge": false})
 			h.cell = cmd.cell
 			_after_move(s, int(verdict["cost"]), (verdict["path"] as Array).size(), events)
-		CombatCommand.STAFF:
-			events.append({"type": &"strike", "unit": h.id, "from": h.cell, "to": cmd.cell})
-			var victim: UnitState = s.unit_at(cmd.cell)
-			var extra: int = 0
-			if s.bonus_of("s3") > 0 and victim != null and s.flag("s3_id") == victim.id:
-				extra = 1
-			hurt(s, victim, skill_damage(s, cmd.skill) + extra, true, events, false, true)
-			s.staff_used = true
-			if extra > 0:
-				s.set_flag("s3_id", 0)
+		CombatCommand.STAFF, CombatCommand.KATANA, CombatCommand.NAGINATA, CombatCommand.MALLET:
+			_strike_weapon(s, h, cmd, events)
 		CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.GUST, CombatCommand.HOOK:
 			_cast(s, h, cmd, events)
+		CombatCommand.MENHIR, CombatCommand.RUBBLE, CombatCommand.BLAZE, CombatCommand.SPORES, \
+		CombatCommand.FROST, CombatCommand.RAIN:
+			_cast_e(s, h, cmd, events)
 	settle(s, events)
 	return events
 
@@ -427,20 +440,25 @@ static func _cast(s: CombatState, h: UnitState, cmd: CombatCommand, events: Arra
 	match cmd.skill:
 		CombatCommand.EMBER, CombatCommand.WAVE:
 			var element: StringName = CombatState.FIRE if cmd.skill == CombatCommand.EMBER else CombatState.WATER
-			touch_ground(s, cmd.cell, element, target == null, events)
+			var created: Array = []
+			var free: bool = target == null
 			if target != null:
 				hurt(s, target, skill_damage(s, cmd.skill), false, events, false, true)
 				if s.bonus_of("p2") > 0:
 					s.set_flag("p2", 1)
-				if cmd.skill == CombatCommand.EMBER and s.bonus_of("s1") > 0 and target.hp > 0:
-					target.burn = 1
+				if cmd.skill == CombatCommand.EMBER and s.bonus_of("s1") > 0 and target.hp > 0 \
+						and target.hp < target.hp_max:
+					Status.apply(s, target, Status.BURN, regles.burn_damage, regles.burn_turns, h.id, events)
 				if cmd.skill == CombatCommand.WAVE and target.hp > 0:
 					var push_n: int = regles.wave_push + s.bonus_of("wave_push")
 					apply_forced(s, target, (cmd.cell - h.cell).sign(), push_n, regles.push_collision, events, true)
+			elif not Terrain.tree_at(s, cmd.cell).is_empty():
+				Terrain.hurt_tree(s, cmd.cell, skill_damage(s, cmd.skill), events)
 			elif s.bonus_of("s5") > 0 and s.flag("s5") == 0:
 				s.set_flag("s5", 1)
+			Terrain.apply_element(s, cmd.cell, element, h.id, free, events, created)
 			if s.terrain.get(cmd.cell) == CombatState.STEAM and s.bonus_of("s4") > 0 and s.flag("s4") == 0:
-				set_shield(h, h.shield + 2, -2, events)
+				set_shield(h, h.shield + 6, -2, events)
 				s.set_flag("s4", 1)
 		CombatCommand.HOOK:
 			hurt(s, target, skill_damage(s, cmd.skill), true, events, false, true)
@@ -466,7 +484,7 @@ static func apply_forced(s: CombatState, target: UnitState, dir: Vector2i, steps
 		events: Array[Dictionary], from_hero: bool = false, stop_at: Vector2i = IsoGrid.INVALID) -> Dictionary:
 	var extra: int = s.bonus_of("impact_bonus") if from_hero else 0
 	var splash: int = s.bonus_of("splash_bonus") if from_hero else 0
-	var strip: int = 2 if from_hero and s.bonus_of("fracture") > 0 and s.bonus_of("fracture_used") == 0 else 0
+	var strip: int = 6 if from_hero and s.bonus_of("fracture") > 0 and s.bonus_of("fracture_used") == 0 else 0
 	var plan: Dictionary = Push.preview(s, target, dir, steps, coeff, stop_at)
 	if target == null or target.hp <= 0:
 		return plan
@@ -476,6 +494,8 @@ static func apply_forced(s: CombatState, target: UnitState, dir: Vector2i, steps
 	if not (plan["path"] as Array).is_empty():
 		target.prev_cell = target.cell
 		target.cell = plan["dest"]
+		if from_hero and not target.id in s.moved_ids:
+			s.moved_ids.append(target.id)
 		events.append({"type": &"push", "unit": target.id, "source": CombatState.HERO_ID if from_hero else -1,
 			"cell": target.cell})
 	var remain: int = int(plan["remaining"])
@@ -483,6 +503,10 @@ static func apply_forced(s: CombatState, target: UnitState, dir: Vector2i, steps
 	if impact > 0 and not anchored(target) and not s.is_sealed(target):
 		hurt(s, target, impact, false, events, true)
 		events.append({"type": &"impact", "unit": target.id, "amount": impact, "cell": target.cell})
+	if remain > 0 and str(plan.get("blocked", "")) == "rocher":
+		var block: Vector2i = target.cell + dir
+		if not Terrain.tree_at(s, block).is_empty():
+			Terrain.hurt_tree(s, block, remain * 3, events)
 	var hit_id: int = int(plan["hit_id"])
 	if hit_id >= 0:
 		var other: UnitState = s.unit(hit_id)
@@ -505,11 +529,27 @@ static func range_overlay(s: CombatState, skill: StringName) -> Dictionary:
 			var near: Vector2i = h.cell + dir
 			if IsoGrid.in_grid(near):
 				too_close.append(near)
+	var minimum: int = 1
+	if skill == CombatCommand.MENHIR:
+		minimum = regles.menhir_min_range
+	elif skill == CombatCommand.RUBBLE:
+		minimum = regles.rubble_min_range
+	elif skill == CombatCommand.BLAZE:
+		minimum = regles.blaze_min_range
+	elif skill == CombatCommand.SPORES:
+		minimum = regles.spores_min_range
+	if minimum > 1:
+		for i: int in range(IsoGrid.COLS * IsoGrid.ROWS):
+			var cell: Vector2i = Vector2i(i % IsoGrid.COLS, i / IsoGrid.COLS)
+			if cell != h.cell and IsoGrid.manhattan(h.cell, cell) < minimum:
+				too_close.append(cell)
+	var los: bool = skill in [CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.GUST,
+		CombatCommand.HOOK, CombatCommand.MENHIR, CombatCommand.BLAZE, CombatCommand.FROST]
 	if skill in CombatCommand.SPELLS or skill == CombatCommand.STAFF:
 		for cell: Vector2i in reach:
 			if cell in usable or cell in too_close:
 				continue
-			if skill != CombatCommand.STAFF and is_cardinal(h.cell, cell) and not has_sight(s, h.cell, cell):
+			if los and not has_sight(s, h.cell, cell):
 				blocked.append(cell)
 			elif s.obstacles.has(cell) or (s.unit_at(cell) != null and skill == CombatCommand.HOOK):
 				blocked.append(cell)
@@ -526,21 +566,30 @@ static func range_cells(s: CombatState, skill: StringName) -> Array[Vector2i]:
 			if cell != h.cell and is_walkable(s, cell):
 				cells.append(cell)
 		return cells
-	if skill == CombatCommand.STAFF:
+	if skill in CombatCommand.WEAPONS:
 		for dir: Vector2i in DIRECTIONS:
 			if IsoGrid.in_grid(h.cell + dir):
 				cells.append(h.cell + dir)
+			if skill == CombatCommand.NAGINATA and IsoGrid.in_grid(h.cell + dir * 2):
+				cells.append(h.cell + dir * 2)
 		return cells
 	var reach: int = skill_range(s, skill)
-	var minimum: int = regles.hook_min_range if skill == CombatCommand.HOOK else 1
-	for dir: Vector2i in DIRECTIONS:
-		for dist: int in range(1, reach + 1):
-			var cell: Vector2i = h.cell + dir * dist
-			if not IsoGrid.in_grid(cell):
-				break
-			if dist >= minimum:
-				cells.append(cell)
-	return cells
+	if skill == CombatCommand.RAIN:
+		reach += s.bonus_of("t2")
+	var minimum: int = 1
+	if skill == CombatCommand.HOOK:
+		minimum = regles.hook_min_range
+	elif skill == CombatCommand.MENHIR:
+		minimum = regles.menhir_min_range
+	elif skill == CombatCommand.RUBBLE:
+		minimum = regles.rubble_min_range
+	elif skill == CombatCommand.BLAZE:
+		minimum = regles.blaze_min_range
+	elif skill == CombatCommand.SPORES:
+		minimum = regles.spores_min_range
+	var axis_only: bool = skill in [CombatCommand.EMBER, CombatCommand.WAVE, CombatCommand.GUST,
+		CombatCommand.HOOK, CombatCommand.MENHIR, CombatCommand.BLAZE]
+	return Targeting.range_cells(h.cell, minimum, reach, axis_only)
 
 
 ## Feu et eau réagissent toujours ; un élément ne se pose que sur une case libre et nue.
@@ -562,25 +611,41 @@ static func hurt(s: CombatState, target: UnitState, value: int, physical: bool,
 	if target == null:
 		return
 	var force: int = 0 if s.is_sealed(target) else (value if collision else damage_after_resistance(target, value, physical))
+	if from_hero and not collision and s.bonus_of("h1") > 0 and s.flag("h1") == 0:
+		force += 2
+		s.set_flag("h1", 1)
 	if from_hero and not collision and s.bonus_of("p3") > 0 and s.flag("p3") == 0 \
 			and target.hp * 2 < target.hp_max:
-		force += 1
+		force += 3
 		s.set_flag("p3", 1)
+	if target.id == CombatState.HERO_ID and not collision and s.bonus_of("h2") > 0 and s.flag("h2") == 0:
+		force = maxi(0, force - 2)
+		s.set_flag("h2", 1)
 	var before: int = target.hp
 	var absorbed: int = mini(target.shield, force)
-	var amount: int = mini(target.hp, force - absorbed)
+	var rest: int = force - absorbed
+	var armored: int = mini(target.armor, rest)
+	var amount: int = mini(target.hp, rest - armored)
 	target.hp -= amount
-	events.append({"type": &"damage", "unit": target.id, "amount": amount, "hp": target.hp, "absorbed": absorbed})
+	target.armor -= armored
+	events.append({"type": &"damage", "unit": target.id, "amount": amount, "hp": target.hp,
+		"absorbed": absorbed + armored})
 	if absorbed > 0:
 		set_shield(target, target.shield - absorbed, target.shield_from, events)
+	if armored > 0:
+		events.append({"type": &"armor", "unit": target.id, "value": target.armor})
 	if target.id == CombatState.HERO_ID:
 		_hero_survival(s, target, before, events)
-	if from_hero and not collision and amount >= 3 and s.bonus_of("p4") > 0 and s.flag("p4") < 3:
+	if from_hero and not collision and amount > 0 and s.bonus_of("p4") > 0 and s.bonus_of("a1") == 0 \
+			and target.team == UnitState.TEAM_ENEMY:
+		s.p4_remain += amount
+		var heal: int = s.p4_remain / 2
+		s.p4_remain = s.p4_remain % 2
 		var hero: UnitState = s.hero()
-		if hero.hp > 0 and hero.hp < hero.hp_max:
-			hero.hp += 1
-			s.set_flag("p4", s.flag("p4") + 1)
-			events.append({"type": &"heal", "unit": hero.id, "source": hero.id, "amount": 1, "hp": hero.hp})
+		if heal > 0 and hero.hp > 0 and hero.hp < hero.hp_max:
+			var gained: int = mini(heal, hero.hp_max - hero.hp)
+			hero.hp += gained
+			events.append({"type": &"heal", "unit": hero.id, "source": hero.id, "amount": gained, "hp": hero.hp})
 	if target.hp == 0:
 		events.append({"type": &"death", "unit": target.id})
 		if target.id != CombatState.HERO_ID:
@@ -602,15 +667,206 @@ static func _hero_survival(s: CombatState, hero: UnitState, before: int, events:
 	if hero.hp <= 0 and s.bonus_of("v5") > 0 and s.flag("v5") == 0:
 		hero.hp = 1
 		s.set_flag("v5", 1)
-		set_shield(hero, hero.shield + 3, -2, events)
+		set_shield(hero, hero.shield + 9, -2, events)
 		events.append({"type": &"heal", "unit": hero.id, "source": hero.id, "amount": 1, "hp": hero.hp})
 	if hero.hp > 0 and s.bonus_of("v4") > 0 and s.flag("v4") == 0 \
 			and before * 10 >= hero.hp_max * 3 and hero.hp * 10 < hero.hp_max * 3:
-		set_shield(hero, hero.shield + 3, -2, events)
+		set_shield(hero, hero.shield + 9, -2, events)
 		s.set_flag("v4", 1)
 
 
+static func _check_weapon(s: CombatState, h: UnitState, cmd: CombatCommand) -> Dictionary:
+	if cmd.skill == CombatCommand.NAGINATA:
+		if not is_cardinal(h.cell, cmd.cell) or IsoGrid.manhattan(h.cell, cmd.cell) != 1:
+			return _refuse("La Naginata vise une case adjacente.")
+		return _accept(regles.naginata_cost, [cmd.cell])
+	if IsoGrid.manhattan(h.cell, cmd.cell) != 1:
+		if cmd.skill == CombatCommand.STAFF:
+			return _refuse("Le bâton frappe une case adjacente.")
+		return _refuse("L'arme frappe une case adjacente.")
+	var target: UnitState = s.unit_at(cmd.cell)
+	if target == null and Terrain.tree_at(s, cmd.cell).is_empty():
+		return _refuse("Aucun ennemi sur cette case.")
+	if target != null and s.is_sealed(target):
+		return _refuse(seal_reason(s))
+	return _accept(regles.skill_cost(cmd.skill), [cmd.cell])
+
+
+static func _check_e_spell(s: CombatState, h: UnitState, cmd: CombatCommand) -> Dictionary:
+	var axis: bool = cmd.skill in [CombatCommand.MENHIR, CombatCommand.BLAZE]
+	var los: bool = cmd.skill in [CombatCommand.MENHIR, CombatCommand.BLAZE, CombatCommand.FROST]
+	var minimum: int = 1
+	if cmd.skill == CombatCommand.MENHIR:
+		minimum = regles.menhir_min_range
+	elif cmd.skill == CombatCommand.RUBBLE:
+		minimum = regles.rubble_min_range
+	elif cmd.skill == CombatCommand.BLAZE:
+		minimum = regles.blaze_min_range
+	elif cmd.skill == CombatCommand.SPORES:
+		minimum = regles.spores_min_range
+	var reach: int = skill_range(s, cmd.skill)
+	if cmd.skill == CombatCommand.RAIN:
+		reach += s.bonus_of("t2")
+	if not Targeting.in_band(h.cell, cmd.cell, minimum, reach, axis):
+		return _refuse("Hors de portée ou hors géométrie.")
+	if los and not Targeting.has_los(s, h.cell, cmd.cell):
+		return _refuse("Ligne de vue coupée.")
+	if s.obstacles.has(cmd.cell) and Terrain.tree_at(s, cmd.cell).is_empty():
+		return _refuse("Un rocher occupe la case.")
+	if cmd.skill == CombatCommand.MENHIR:
+		var target: UnitState = s.unit_at(cmd.cell)
+		var tree: bool = not Terrain.tree_at(s, cmd.cell).is_empty()
+		var puddle: bool = s.terrain.get(cmd.cell) == CombatState.WATER and target == null
+		if target == null and not tree and not puddle:
+			return _refuse("Le Menhir vise une unité, un arbre ou une flaque libre.")
+		if puddle and Terrain.can_grow(s, cmd.cell, []) != "":
+			return _refuse(Terrain.can_grow(s, cmd.cell, []))
+	return _accept(skill_cost(s, cmd.skill, cmd.cell), [cmd.cell])
+
+
+static func _strike_weapon(s: CombatState, h: UnitState, cmd: CombatCommand, events: Array[Dictionary]) -> void:
+	events.append({"type": &"strike", "unit": h.id, "from": h.cell, "to": cmd.cell})
+	var victim: UnitState = s.unit_at(cmd.cell)
+	var dmg: int = skill_damage(s, cmd.skill)
+	s.staff_used = true
+	if cmd.skill == CombatCommand.NAGINATA:
+		_naginata(s, h, cmd, events)
+		return
+	if cmd.skill == CombatCommand.MALLET:
+		_mallet(s, h, cmd, events)
+		return
+	if cmd.skill == CombatCommand.KATANA and victim != null and victim.id in s.moved_ids:
+		dmg = regles.katana_crit
+	if s.bonus_of("s3") > 0 and victim != null and s.flag("s3_id") == victim.id:
+		dmg += 3
+		s.set_flag("s3_id", 0)
+	if victim != null:
+		hurt(s, victim, dmg, true, events, false, true)
+	else:
+		Terrain.hurt_tree(s, cmd.cell, dmg, events)
+	_weapon_hooks(s, victim, events)
+
+
+static func _naginata(s: CombatState, h: UnitState, cmd: CombatCommand, events: Array[Dictionary]) -> void:
+	var dir: Vector2i = (cmd.cell - h.cell).sign()
+	var first: Vector2i = h.cell + dir
+	var second: Vector2i = h.cell + dir * 2
+	var first_empty: bool = s.unit_at(first) == null and Terrain.tree_at(s, first).is_empty()
+	for i: int in range(2):
+		var cell: Vector2i = h.cell + dir * (i + 1)
+		if not IsoGrid.in_grid(cell):
+			break
+		if s.obstacles.has(cell) and Terrain.tree_at(s, cell).is_empty():
+			break
+		var victim: UnitState = s.unit_at(cell)
+		var dmg: int = regles.naginata_second if i == 1 and first_empty else regles.naginata_damage
+		if victim != null:
+			hurt(s, victim, dmg, true, events, false, true)
+		elif not Terrain.tree_at(s, cell).is_empty():
+			Terrain.hurt_tree(s, cell, dmg, events)
+			break
+
+
+static func _mallet(s: CombatState, h: UnitState, cmd: CombatCommand, events: Array[Dictionary]) -> void:
+	var dir: Vector2i = (cmd.cell - h.cell).sign()
+	var side: Vector2i = Vector2i(-dir.y, dir.x)
+	var center: UnitState = s.unit_at(cmd.cell)
+	if center != null:
+		hurt(s, center, regles.mallet_damage, true, events, false, true)
+	elif not Terrain.tree_at(s, cmd.cell).is_empty():
+		Terrain.hurt_tree(s, cmd.cell, regles.mallet_damage, events)
+	for cell: Vector2i in [cmd.cell + side, cmd.cell - side]:
+		var other: UnitState = s.unit_at(cell)
+		if other != null and other.team == UnitState.TEAM_ENEMY:
+			hurt(s, other, regles.mallet_side, true, events, false, true)
+		elif not Terrain.tree_at(s, cell).is_empty():
+			Terrain.hurt_tree(s, cell, regles.mallet_side, events)
+	if center != null and center.hp > 0:
+		apply_forced(s, center, dir, 1, regles.push_collision, events, true)
+	_weapon_hooks(s, center, events)
+
+
+static func _weapon_hooks(s: CombatState, victim: UnitState, events: Array[Dictionary]) -> void:
+	if s.bonus_of("a0") > 0 and s.flag("a0") == 0:
+		set_shield(s.hero(), s.hero().shield + 2, -2, events)
+		s.set_flag("a0", 1)
+	if s.bonus_of("a1") > 0 and victim != null and s.flag("s3_id") == victim.id and s.flag("a1_hook") == 0:
+		var cap: int = regles.armor_cap_plus if s.bonus_of("a2") > 0 else regles.armor_cap
+		s.hero().armor = mini(cap, s.hero().armor + 3)
+		s.set_flag("a1_hook", 1)
+		events.append({"type": &"armor", "unit": s.hero().id, "value": s.hero().armor})
+
+
+static func _cast_e(s: CombatState, h: UnitState, cmd: CombatCommand, events: Array[Dictionary]) -> void:
+	s.used_spells.append(cmd.skill)
+	events.append({"type": &"cast", "unit": h.id, "spell": cmd.skill, "from": h.cell, "to": cmd.cell})
+	var created: Array = []
+	match cmd.skill:
+		CombatCommand.MENHIR:
+			var target: UnitState = s.unit_at(cmd.cell)
+			if target != null:
+				hurt(s, target, regles.menhir_damage, false, events, false, true)
+			elif not Terrain.tree_at(s, cmd.cell).is_empty():
+				Terrain.hurt_tree(s, cmd.cell, regles.menhir_damage, events)
+			else:
+				Terrain.apply_element(s, cmd.cell, &"terre", h.id, false, events, created)
+		CombatCommand.RUBBLE:
+			_zone_hit(s, cmd.cell, Targeting.cross(cmd.cell), regles.rubble_damage, regles.rubble_arm, false, events)
+			for cell: Vector2i in Targeting.cross(cmd.cell):
+				Terrain.apply_element(s, cell, &"terre", h.id, false, events, created)
+		CombatCommand.BLAZE:
+			var cells: Array[Vector2i] = Targeting.square(cmd.cell)
+			for cell: Vector2i in cells:
+				var dmg: int = regles.blaze_damage if cell == cmd.cell else regles.blaze_side
+				var victim: UnitState = s.unit_at(cell)
+				if victim != null and victim.team == UnitState.TEAM_ENEMY:
+					var before: int = victim.hp
+					hurt(s, victim, dmg, false, events, false, true)
+					if victim.hp > 0 and victim.hp < victim.hp_max:
+						Status.apply(s, victim, Status.BURN, regles.burn_damage, regles.burn_turns, h.id, events)
+				elif not Terrain.tree_at(s, cell).is_empty():
+					Terrain.hurt_tree(s, cell, dmg, events)
+			Terrain.apply_element(s, cmd.cell, CombatState.FIRE, h.id, s.unit_at(cmd.cell) == null, events, created)
+		CombatCommand.SPORES:
+			for cell: Vector2i in Targeting.cross(cmd.cell):
+				var victim: UnitState = s.unit_at(cell)
+				if victim != null and victim.team == UnitState.TEAM_ENEMY:
+					var turns: int = regles.poison_turns + (1 if s.bonus_of("t3") > 0 else 0)
+					Status.apply(s, victim, Status.POISON, regles.poison_damage, turns, h.id, events)
+			h.cooldown["spores"] = regles.spores_cooldown + 1
+		CombatCommand.FROST:
+			for cell: Vector2i in Targeting.cross(cmd.cell):
+				var victim: UnitState = s.unit_at(cell)
+				var dmg: int = regles.frost_damage + (3 if cell == cmd.cell and s.bonus_of("t4") > 0 else 0)
+				if victim != null and victim.team == UnitState.TEAM_ENEMY:
+					hurt(s, victim, dmg, false, events, false, true)
+					if victim.hp > 0:
+						Status.apply(s, victim, Status.FREEZE, regles.freeze_damage, regles.freeze_turns, h.id, events)
+				elif not Terrain.tree_at(s, cell).is_empty():
+					Terrain.hurt_tree(s, cell, dmg, events)
+			h.cooldown["givre"] = regles.frost_cooldown + 1
+		CombatCommand.RAIN:
+			for cell: Vector2i in Targeting.cross(cmd.cell):
+				Terrain.apply_element(s, cell, CombatState.WATER, h.id, true, events, created)
+			h.cooldown["averse"] = regles.rain_cooldown + 1
+	if s.bonus_of("p2") > 0 and cmd.skill in [CombatCommand.MENHIR, CombatCommand.RUBBLE, CombatCommand.BLAZE, CombatCommand.FROST]:
+		s.set_flag("p2", 1)
+
+
+static func _zone_hit(s: CombatState, center: Vector2i, cells: Array[Vector2i], mid: int, arm: int,
+		physical: bool, events: Array[Dictionary]) -> void:
+	for cell: Vector2i in cells:
+		var dmg: int = mid if cell == center else arm
+		var victim: UnitState = s.unit_at(cell)
+		if victim != null and victim.team == UnitState.TEAM_ENEMY:
+			hurt(s, victim, dmg, physical, events, false, true)
+		elif not Terrain.tree_at(s, cell).is_empty():
+			Terrain.hurt_tree(s, cell, dmg, events)
+
+
 static func _after_move(s: CombatState, cost: int, steps: int, events: Array[Dictionary]) -> void:
+	if s.hero() != null and s.hero().freeze_left > 0 and cost > 0:
+		s.set_flag("gel_paid", 1)
 	if s.flag("m5") > 0 or (s.bonus_of("m5") > 0 and s.flag("m5_used") == 0 and steps <= 2):
 		s.set_flag("m5", 0)
 		s.set_flag("m5_used", 1)
@@ -622,7 +878,7 @@ static func _after_move(s: CombatState, cost: int, steps: int, events: Array[Dic
 	if s.bonus_of("m4") > 0:
 		s.set_flag("m4_ap", s.flag("m4_ap") + cost)
 		if s.flag("m4_ap") >= 2 and s.flag("m4") == 0:
-			set_shield(s.hero(), s.hero().shield + 1, -2, events)
+			set_shield(s.hero(), s.hero().shield + 3, -2, events)
 			s.set_flag("m4", 1)
 
 
@@ -638,7 +894,7 @@ static func settle(s: CombatState, events: Array[Dictionary]) -> bool:
 		return true
 	if s.hero().hp <= 0:
 		s.phase = CombatState.DEFEAT
-	elif s.enemies().is_empty():
+	elif s.enemies().is_empty() or (s.waves_total > 0 and s.unit(9) == null):
 		s.phase = CombatState.VICTORY
 	else:
 		return false

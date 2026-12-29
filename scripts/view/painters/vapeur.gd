@@ -1,6 +1,8 @@
 extends "res://scripts/view/painters/painter.gd"
 ## Rideau de vapeur : volutes claires cernées d'eau, lisibles sans la couleur.
 
+const Art := preload("res://scripts/view/art.gd")
+
 func _init() -> void:
 	super()
 	set_pigment(0.06, 0.03, 16.0)
@@ -9,6 +11,10 @@ func _init() -> void:
 
 
 func _draw() -> void:
+	var tex: Texture2D = Art.texture("kizashi_e/terrain_vapeur.png")
+	if tex != null:
+		draw_texture_rect(tex, Art.fitted(tex, Rect2(-48, -78, 96, 90)), false)
+		return
 	Ink.fill(self, Ink.ellipse(Vector2(0, 3), 46, 19), Color("10686430"))
 	var puffs: Array = [[-24, -10, 21, 15], [24, -9, 22, 15], [0, -4, 27, 16], [-14, -32, 20, 17], [15, -33, 21, 18],
 		[0, -49, 18, 15]]

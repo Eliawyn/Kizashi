@@ -4,7 +4,7 @@ extends SceneTree
 
 const SuiteBase := preload("res://tests/suite_base.gd")
 const SUITES: Array[String] = ["projection", "regles", "ennemis", "connaissance", "reprise", "audio", "scene",
-	"marais", "gardien", "run", "progression", "cplus", "jalon_d"]
+	"marais", "gardien", "run", "progression", "cplus", "jalon_d", "jalon_e"]
 
 
 ## Une erreur de script interrompt un test sans le faire échouer : on les compte donc à part.

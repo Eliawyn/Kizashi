@@ -7,6 +7,7 @@ const Palette := preload("res://scripts/view/palette.gd")
 const Art := preload("res://scripts/view/art.gd")
 
 var column: VBoxContainer
+var scroll: ScrollContainer
 
 var _margin: MarginContainer
 var _veil: ColorRect
@@ -58,7 +59,7 @@ func _init() -> void:
 	_margin = MarginContainer.new()
 	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_margin)
-	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_margin.add_child(scroll)
